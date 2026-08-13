@@ -1,0 +1,25 @@
+version: 2
+
+updates:
+  # Dependencias de la aplicación.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Nest y TypeORM se versionan en bloque: actualizarlos por separado
+      # produce combinaciones que no compilan.
+      nestjs:
+        patterns: ['@nestjs/*']
+      typeorm:
+        patterns: ['typeorm', '@nestjs/typeorm', 'pg']
+      desarrollo:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  # Acciones usadas por los workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

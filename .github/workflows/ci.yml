@@ -1,0 +1,228 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+# Un push nuevo sobre la misma rama cancela el run anterior.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ──────────────────────────────────────────────────────────────────────────
+  # Verificación estática: formato, tipos y compilación.
+  # ──────────────────────────────────────────────────────────────────────────
+  static:
+    name: Lint · Tipos · Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+
+      - name: Instalar dependencias
+        run: yarn install --frozen-lockfile
+
+      - name: ESLint
+        run: yarn lint
+
+      - name: Comprobar tipos
+        run: npx tsc --noEmit
+
+      - name: Compilar
+        run: yarn build
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Integración: aplica la migración contra Postgres real, arranca la
+  # aplicación y ejerce el flujo de autenticación.
+  #
+  # Es el trabajo que más aporta en este proyecto: con 134 entidades mapeadas
+  # a mano, un error de columna o de relación no lo detecta TypeScript — solo
+  # aparece cuando TypeORM carga sus metadatos al arrancar.
+  # ──────────────────────────────────────────────────────────────────────────
+  integration:
+    name: Migraciones · Arranque · Smoke test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mystore_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      PORT: 3000
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: mystore_ci
+      POSTGRES_SSL: 'false'
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      # Secretos de usar y tirar: solo existen dentro de este runner.
+      JWT_SECRET: ci-secret-de-pruebas-con-32-caracteres-minimo
+      JWT_REFRESH_SECRET: ci-refresh-secret-de-pruebas-con-32-caracteres
+      JWT_ACCESS_EXPIRATION: 15m
+      JWT_REFRESH_EXPIRATION: 7d
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+
+      - name: Instalar dependencias
+        run: yarn install --frozen-lockfile
+
+      - name: Aplicar migraciones
+        run: yarn migrations:run
+
+      - name: Verificar el esquema aplicado
+        run: |
+          TABLAS=$(PGPASSWORD=postgres psql -h localhost -U postgres -d mystore_ci -tAc \
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")
+          ENUMS=$(PGPASSWORD=postgres psql -h localhost -U postgres -d mystore_ci -tAc \
+            "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+              WHERE t.typtype = 'e' AND n.nspname = 'public'")
+          echo "Tablas: ${TABLAS} · Enums: ${ENUMS}"
+          # Cotas mínimas, no exactas: el esquema puede crecer con nuevas
+          # migraciones, pero nunca debe encoger por una migración no aplicada.
+          # Son las 134 tablas del dominio + migrations, y los 66 enums.
+          if [ "$TABLAS" -lt 135 ] || [ "$ENUMS" -lt 66 ]; then
+            echo "::error::Esquema incompleto: se esperaban al menos 135 tablas y 66 enums"
+            exit 1
+          fi
+
+      - name: Compilar
+        run: yarn build
+
+      - name: Arrancar la aplicación
+        run: |
+          node dist/main > app.log 2>&1 &
+          echo $! > app.pid
+
+      - name: Esperar a que responda
+        run: |
+          for i in $(seq 1 45); do
+            if curl -sf http://localhost:3000/health > /dev/null; then
+              echo "La aplicación responde tras ${i} intentos"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::La aplicación no arrancó a tiempo"
+          exit 1
+
+      - name: Comprobar el health check
+        run: |
+          curl -sf http://localhost:3000/health | tee health.json
+          grep -q '"database":"up"' health.json || {
+            echo "::error::La base de datos no responde"
+            exit 1
+          }
+
+      - name: Smoke test del flujo de autenticación
+        run: |
+          # Registro: debe crear el usuario, su users_tenants y devolver token.
+          TOKEN=$(curl -sf -X POST http://localhost:3000/graphql \
+            -H 'Content-Type: application/json' \
+            -d '{"query":"mutation { register(input: { firstname: \"CI\", lastname: \"Bot\", email: \"ci@ejemplo.local\", password: \"contrasena-de-ci\" }) { accessToken } }"}' \
+            | jq -er '.data.register.accessToken')
+
+          # Las queries de dominio están protegidas: el siguiente paso necesita
+          # este token. Se enmascara para que no aparezca en los registros.
+          echo "::add-mask::${TOKEN}"
+          echo "TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
+          # La membresía tiene que existir con el rol OWNER.
+          curl -sf -X POST http://localhost:3000/graphql \
+            -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -d '{"query":"query { myTenants { isOwner role { code } } }"}' \
+            | tee tenants.json
+          jq -e '.data.myTenants[0].isOwner == true and .data.myTenants[0].role.code == "OWNER"' tenants.json
+
+          # Sin token, la query protegida debe rechazarse.
+          curl -sf -X POST http://localhost:3000/graphql \
+            -H 'Content-Type: application/json' \
+            -d '{"query":"query { me { uuid } }"}' \
+            | jq -e '.errors[0].message == "Unauthorized"'
+
+      - name: Consultar un módulo de cada área
+        run: |
+          for q in products stores customers sales suppliers purchases \
+                   deliveries appointments expenses auditLogs; do
+            curl -sf -X POST http://localhost:3000/graphql \
+              -H 'Content-Type: application/json' \
+              -H "Authorization: Bearer ${TOKEN}" \
+              -d "{\"query\":\"query { ${q}(page: 1, take: 1) { total } }\"}" \
+              -o out.json
+            jq -e ".data.${q}.total >= 0" out.json > /dev/null || {
+              echo "::error::La query ${q} falló: $(cat out.json)"
+              exit 1
+            }
+            echo "ok ${q}"
+          done
+
+      - name: Registro de la aplicación
+        if: failure()
+        run: cat app.log
+
+      - name: Detener la aplicación
+        if: always()
+        run: kill "$(cat app.pid)" || true
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Imagen de producción: confirma que el Dockerfile multi-stage compila.
+  # ──────────────────────────────────────────────────────────────────────────
+  docker:
+    name: Imagen Docker
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir la imagen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: mystore-be:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Comprobar que el build quedó dentro de la imagen
+        run: docker run --rm --entrypoint node mystore-be:ci -e "require('fs').accessSync('/app/dist/main.js')"
