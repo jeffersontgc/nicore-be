@@ -16,6 +16,7 @@ Construido con **NestJS 11 + GraphQL (code-first) + TypeORM + PostgreSQL + Redis
 | Cola de trabajos BullMQ | ⚙️ Configurada, worker en esqueleto |
 | **Lógica de negocio y mutaciones de dominio** | ⛔ Pendiente — siguiente fase |
 | **Aislamiento multi-tenant** (autorización y filtrado por tienda) | ✅ Completo en los 19 módulos |
+| Planes, suscripciones y cobranza | 📐 Diseñado ([docs](./docs/plans-and-billing.md)), sin implementar |
 | Guard de roles y permisos | ⛔ Pendiente |
 
 Esta primera fase deja el modelo de datos, la configuración y la autenticación sólidos para construir la lógica encima.

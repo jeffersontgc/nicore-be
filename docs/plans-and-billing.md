@@ -1,0 +1,200 @@
+# 💳 Planes, módulos y cobranza
+
+Diseño del modelo comercial de Nicore: qué ve cada tienda, cuánto puede crecer, si puede operar hoy y cómo se controla el cobro presencial.
+
+> **Estado: diseño acordado, sin implementar.** Este documento define el modelo; las tablas y la lógica todavía no existen en el código.
+
+## 1. El principio: tres capas independientes
+
+| Capa | Responde | La decide |
+|---|---|---|
+| **Visibilidad** | ¿Qué módulos ve esta tienda? | El tipo de negocio (plantilla) + los ajustes del superadministrador |
+| **Capacidad** | ¿Cuántos usuarios, sucursales, productos? | El plan contratado |
+| **Vigencia** | ¿Puede entrar hoy? | El estado de la suscripción |
+
+Están separadas a propósito. Si el plan decidiera también qué se ve, harían falta planes como `basic-barbería` y `full-ferretería`, y cada tipo de negocio nuevo duplicaría el catálogo.
+
+Una barbería en plan full sigue sin necesitar contabilidad; una ferretería en basic sí necesita compras, aunque limitadas. El plan dice **cuánto**, el tipo de negocio dice **qué**.
+
+Una acción se permite si: el módulo está visible **y** el plan lo incluye **y** la suscripción está vigente **y** no se superó el límite.
+
+## 2. Modelo de datos
+
+### Catálogos de plataforma
+
+**`modules`** — lista canónica de módulos del sistema. Hoy no existe y hace falta para poder encender y apagar.
+
+| Columna | Notas |
+|---|---|
+| `code` | `sales`, `inventory`, `purchases`, `appointments`, `accounting`… |
+| `name`, `description` | Para la interfaz de administración |
+| `is_core` | Los que nunca se apagan: usuarios, tiendas, configuración, auditoría |
+| `sort_order` | Orden en el menú |
+
+**`plans`** — `TRIAL`, `BASIC`, `FULL`. Código, nombre, descripción, precio de referencia y si está activo. El precio es referencial: la venta es presencial y el vendedor puede pactar otra cosa, que se refleja en el cargo.
+
+**`plan_modules`** — el techo de cada plan: qué módulos permite como máximo.
+
+**`plan_limits`** — límites por plan en clave/valor (`max_branches`, `max_users`, `max_products`, `max_monthly_documents`). Clave/valor en vez de columnas fijas para que añadir un límite no obligue a migrar.
+
+**`business_type_modules`** — la plantilla sugerida por tipo de negocio. Es el "stack" que se precarga al dar de alta una tienda. Cuelga de `business_types`, que ya existe.
+
+### Suscripción y ajustes por tienda
+
+**`store_subscriptions`** — una por tienda.
+
+| Columna | Notas |
+|---|---|
+| `store_id`, `plan_id` | |
+| `status` | `TRIAL`, `ACTIVE`, `OVERDUE`, `SUSPENDED`, `CANCELLED` |
+| `trial_ends_at` | |
+| `current_period_start` / `current_period_end` | Período que cubre el último cargo |
+| `suspended_at`, `suspended_by`, `suspension_reason` | Quién suspendió, cuándo y por qué |
+| `sold_by`, `collector_id` | Vendedor que la colocó y cobrador asignado |
+
+**`store_modules`** — ajuste fino de visibilidad: `store_id`, `module_code`, `is_enabled`, quién lo cambió. Aquí es donde activas inventario a una barbería concreta aunque su plantilla no lo traiga.
+
+**`store_limits`** — ajuste fino de capacidad, misma idea: subirle el tope de productos a un cliente sin inventarle un plan.
+
+### Resolución en cascada
+
+Lo que vale es, en este orden:
+
+```
+ajuste de la tienda  →  si no existe, el plan  →  si no, la plantilla del tipo de negocio
+```
+
+Esto permite vender planes estándar y hacer excepciones puntuales, que es exactamente lo que pasa vendiendo en persona.
+
+### Cobranza
+
+**`platform_charges`** — lo que una tienda debe por un período.
+
+| Columna | Notas |
+|---|---|
+| `store_id`, `subscription_id` | |
+| `period_start`, `period_end` | Qué período cubre |
+| `amount`, `currency_code` | Puede diferir del precio de lista: lo pactado manda |
+| `due_date` | |
+| `status` | `PENDING`, `PARTIAL`, `PAID`, `OVERDUE`, `CANCELLED` |
+| `issued_at` | |
+
+**`platform_payments`** — cada cobro que registra la gente en la calle.
+
+| Columna | Notas |
+|---|---|
+| `charge_id` | |
+| `amount`, `paid_at` | Se admiten **pagos parciales**: en cobro presencial pasa constantemente |
+| `method` | `CASH`, `TRANSFER`, `CHECK` |
+| `collected_by` | El cobrador. Base del corte por persona |
+| `receipt_number`, `notes` | |
+
+Vendedores y cobradores son usuarios con `role_scope = SYSTEM`, que ya existe en el esquema. No pertenecen a ninguna tienda.
+
+## 3. Estados y transiciones
+
+```
+TRIAL ──(vence sin pago)──> OVERDUE ──(el superadmin decide)──> SUSPENDED
+  │                            ▲                                    │
+  └──(se cobra)──> ACTIVE ─────┘                                    │
+                     ▲                                              │
+                     └──────────(se registra el pago)───────────────┘
+```
+
+- **`OVERDUE`** es informativo: el cargo venció, la tienda **sigue operando**. Es lo que aparece en la lista de mora.
+- **`SUSPENDED`** lo pone el superadministrador a mano. La suspensión automática rompe relaciones comerciales: tú conoces al cliente y sabes si es un despiste o una fuga.
+- **La reactivación sí es automática** al registrar el pago que salda la deuda. Si no, tu cobrador cobra y el cliente sigue bloqueado esperando a que alguien lo reactive.
+
+### Qué significa estar suspendida
+
+**Bloqueo en el login**, con mensaje explícito de cuenta suspendida por falta de pago.
+
+Excepción recomendada: el usuario **dueño** puede entrar únicamente a una pantalla de cuenta suspendida, con el contacto de cobro y la descarga de su histórico. Cuesta una pantalla y evita la discusión de "me secuestraron mis datos" — parte de esa información el negocio tiene obligación de conservar.
+
+## 4. Los planes
+
+> Valores de arranque, revisables.
+
+| | **Trial** | **Basic** | **Full** |
+|---|---|---|---|
+| Duración | 30 días | — | — |
+| Sucursales | 1 | 1 | sin tope |
+| Usuarios | 3 | 3 | sin tope |
+| Productos | 200 | 500 | sin tope |
+| Documentos/mes | 300 | sin tope | sin tope |
+| Al vencer | bloquea | bloquea | bloquea |
+
+**Techo de módulos:**
+
+- **Basic — opera:** ventas y punto de venta, caja, clientes, inventario, servicios y citas.
+- **Full — administra y crece:** todo lo de basic más compras y proveedores, contabilidad y finanzas, gastos, comisiones, recursos humanos, entregas, multi-sucursal y reportes avanzados.
+
+El criterio es que **basic sirva para vender y full para administrar**. Por eso citas y servicios entran en basic: una barbería en basic sin agenda no tiene producto.
+
+Trial da acceso al techo de full, con límites pequeños. Es la mejor demostración y el vendedor enseña todo.
+
+## 5. Stacks por tipo de negocio
+
+Plantillas que se precargan al dar de alta la tienda y luego ajustas.
+
+| Tipo de negocio | Módulos sugeridos |
+|---|---|
+| **Barbería / salón** | Ventas, caja, clientes, servicios y citas, comisiones, empleados |
+| **Ferretería** | Ventas, caja, clientes, inventario, compras, proveedores |
+| **Farmacia** | Ventas, caja, clientes, inventario (con lotes y vencimiento), compras, proveedores |
+| **Tienda de ropa** | Ventas, caja, clientes, inventario (con variantes), compras |
+| **Restaurante / cafetería** | Ventas, caja, inventario, compras, entregas |
+| **Taller / servicio técnico** | Ventas, caja, clientes, servicios y citas, inventario de repuestos, empleados |
+| **Distribuidora** | Ventas, caja, clientes, inventario, compras, proveedores, entregas, multi-sucursal |
+
+Son sugerencias, no restricciones: el superadministrador puede encender o apagar cualquier módulo por tienda.
+
+## 6. Flujo de venta y cobro
+
+**Alta**: el vendedor elige tipo de negocio → se precargan los módulos sugeridos → ajusta lo que haga falta → asigna plan y precio pactado → queda registrado quién la vendió y quién la cobra.
+
+**Ciclo**: mensual y por adelantado. El cargo se genera al inicio del período y vence a los 5 días. Pasada esa fecha, la tienda entra en `OVERDUE` y aparece en la lista de mora.
+
+**Cobro**: el cobrador registra el pago **desde el sistema, en el momento**, con su número de recibo. Así la reactivación es inmediata y queda el corte por cobrador. Se admite captura posterior para cuando no haya señal.
+
+**Suspensión**: el superadministrador revisa la lista de mora —tienda, días vencida, monto, cobrador asignado— y suspende a quien decida.
+
+## 7. Vistas que necesita el superadministrador
+
+- **Mora**: quién debe, cuánto, desde cuándo y de quién es la ruta. Es la que dispara la suspensión y el motivo principal de todo este módulo.
+- **Estado de cuenta por tienda**: para cuando el cliente discuta si pagó.
+- **Corte por cobrador**: cuánto recaudó cada persona en un período.
+- **Cartera**: tiendas por plan y por estado.
+
+## 8. Cómo accede el superadministrador
+
+`role_scope = SYSTEM` ya existe. El acceso debe ir por **rutas de administración separadas**, no por una excepción dentro del guard de tienda.
+
+Un `if (esSuperadmin) return todo` dentro del aislamiento multi-tenant es justo la condición que un día falla abierta y expone todos los negocios a la vez. Las consultas de plataforma deben saber desde el principio que operan a ese nivel, con su propio guard.
+
+## 9. Frontera con `store_settings`
+
+`store_settings` ya tiene banderas como `commission_enabled` o `allow_credit_sales`. No deben mezclarse con `store_modules` aunque se parezcan:
+
+- **`store_settings`** son **preferencias del negocio** — el dueño las cambia.
+- **`store_modules`** es **lo que se le vendió** — solo el superadministrador las cambia.
+
+Si se mezclan, el cliente termina activándose módulos que no pagó.
+
+## 10. Supuestos que conviene confirmar
+
+Estos valores se tomaron por defecto para cerrar el modelo:
+
+1. **Ciclo mensual por adelantado**, vencimiento a 5 días.
+2. **El cobrador registra el pago desde el sistema** en el momento del cobro.
+3. **Límites de basic**: 1 sucursal, 3 usuarios, 500 productos.
+4. **Trial de 30 días** con el techo de full y límites pequeños.
+
+Cambiarlos no altera el modelo de datos, solo los valores de los catálogos.
+
+## 11. Qué falta por definir más adelante
+
+- Precios concretos por plan.
+- Si se factura formalmente a los clientes de Nicore (los cargos de plataforma no son las ventas del negocio: son tablas distintas).
+- Rutas de cobro geográficas, si el volumen de cobradores lo justifica.
+- Descuentos y promociones comerciales.
