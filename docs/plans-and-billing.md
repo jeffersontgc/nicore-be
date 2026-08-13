@@ -107,9 +107,20 @@ TRIAL ──(vence sin pago)──> OVERDUE ──(el superadmin decide)──> 
 
 ### Qué significa estar suspendida
 
-**Bloqueo en el login**, con mensaje explícito de cuenta suspendida por falta de pago.
+**Bloqueo en el login**, con mensaje explícito de cuenta suspendida por falta de pago, **con una única excepción para el dueño**.
 
-Excepción recomendada: el usuario **dueño** puede entrar únicamente a una pantalla de cuenta suspendida, con el contacto de cobro y la descarga de su histórico. Cuesta una pantalla y evita la discusión de "me secuestraron mis datos" — parte de esa información el negocio tiene obligación de conservar.
+| Quién | Qué pasa al iniciar sesión |
+|---|---|
+| Empleados (`is_owner = false`) | Rechazo directo. No se emite token. Mensaje de cuenta suspendida y contacto de cobro |
+| Dueño (`is_owner = true`) | Se emite un token **en modo restringido**: solo llega a la pantalla de suspensión y a la exportación de su histórico |
+
+Lo que ve el dueño: el motivo, el monto adeudado, el período que cubre, el contacto de su cobrador, y la posibilidad de descargar su histórico — ventas emitidas, cierres de caja, inventario y estados de cuenta.
+
+Lo que **no** puede hacer nadie: ninguna operación de escritura, ninguna consulta operativa, ningún otro módulo.
+
+El motivo de la excepción es que parte de esa información el negocio tiene obligación legal de conservar. Bloquearla del todo convierte una gestión de cobro en una discusión sobre secuestro de datos, que es una pelea que no interesa ganar.
+
+**Implicación técnica:** el token del dueño en modo restringido necesita una marca propia (por ejemplo `restricted: true` en el payload) y un guard que rechace todo lo que no sea la pantalla de suspensión o la exportación. No basta con ocultarlo en la interfaz: si el token abre la API completa, la suspensión no existe.
 
 ## 4. Los planes
 
@@ -180,6 +191,15 @@ Un `if (esSuperadmin) return todo` dentro del aislamiento multi-tenant es justo 
 - **`store_modules`** es **lo que se le vendió** — solo el superadministrador las cambia.
 
 Si se mezclan, el cliente termina activándose módulos que no pagó.
+
+## 9.1 Decisiones ya tomadas
+
+- Suscripción **por tienda**, no por cuenta.
+- Suspensión = **bloqueo en el login**, con acceso restringido del dueño a su histórico.
+- Cobro **100 % presencial**, sin pasarela de pagos en línea.
+- **Suspender es manual**; **reactivar al cobrar es automático**.
+- El superadministrador entra por **rutas de plataforma separadas**.
+- Tres planes: **trial, basic y full**, con la visibilidad de módulos determinada por el tipo de negocio y ajustable tienda a tienda.
 
 ## 10. Supuestos que conviene confirmar
 
