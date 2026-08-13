@@ -65,7 +65,7 @@ Cada módulo de dominio tiene la misma forma:
 └── services/     <modulo>.service.ts
 ```
 
-Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `appointments` · `accounting` · `expenses` · `commissions` · `notifications` · `audit` · `attachments`
+Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `appointments` · `accounting` · `expenses` · `commissions` · `notifications` · `audit` · `attachments` · `exchange-rates`
 
 ## Documentación
 
@@ -76,6 +76,7 @@ Módulos: `users` · `roles` · `stores` · `employees` · `products` · `custom
 | [docs/database.md](./docs/database.md) | Esquema, migraciones y convenciones de mapeo |
 | [docs/entity-map.md](./docs/entity-map.md) | Mapa tabla → módulo → clase → archivo |
 | [docs/auth.md](./docs/auth.md) | Autenticación, sesiones, guards y decoradores |
+| [docs/exchange-rates.md](./docs/exchange-rates.md) | Monedas y tasas de cambio con histórico |
 | [docs/modules.md](./docs/modules.md) | Qué contiene y expone cada módulo |
 | [docs/api.md](./docs/api.md) | Referencia GraphQL y REST |
 | [docs/realtime.md](./docs/realtime.md) | WebSockets: handshake, salas y eventos |

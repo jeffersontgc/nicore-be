@@ -139,3 +139,5 @@ Todas las referencias entre módulos deben usar exactamente estas clases y rutas
 | delivery_items | deliveries | DeliveryItem | src/deliveries/entities/delivery-item.entity.ts |
 | delivery_status_history | deliveries | DeliveryStatusHistory | src/deliveries/entities/delivery-status-history.entity.ts |
 | delivery_addresses | deliveries | DeliveryAddress | src/deliveries/entities/delivery-address.entity.ts |
+| currencies | exchange-rates | Currency | src/exchange-rates/entities/currency.entity.ts |
+| exchange_rates | exchange-rates | ExchangeRate | src/exchange-rates/entities/exchange-rate.entity.ts |

@@ -44,6 +44,7 @@ import { CommissionsModule } from './commissions/commissions.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AuditModule } from './audit/audit.module';
 import { AttachmentsModule } from './attachments/attachments.module';
+import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 
 @Module({
   imports: [
@@ -154,6 +155,7 @@ import { AttachmentsModule } from './attachments/attachments.module';
     NotificationsModule,
     AuditModule,
     AttachmentsModule,
+    ExchangeRatesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

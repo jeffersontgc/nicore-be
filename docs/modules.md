@@ -90,6 +90,12 @@ Queries: `expenses` (paginado), `expense`, `expenseCategories`.
 Entidades: `CommissionPlan`, `CommissionRule`, `EmployeeCommissionPlan`, `CommissionEntry`.
 Queries: `commissionEntries` (paginado), `commissionPlans`, `commissionPlan`.
 
+### `exchange-rates`
+Entidades: `Currency`, `ExchangeRate`.
+Queries: `exchangeRates` (paginado), `currencies`, `exchangeRate` (resolución por fecha), `convertCurrency`. Mutación: `registerExchangeRate`.
+
+Fuente de verdad de las tasas de cambio, con histórico por fecha y distinción entre la tasa oficial del país y la tasa propia de cada negocio. Sustituye la captura manual que implicaban las columnas `exchange_rate` sueltas de ventas, compras y gastos. Detalle en [exchange-rates.md](./exchange-rates.md).
+
 ## Transversales
 
 ### `notifications`

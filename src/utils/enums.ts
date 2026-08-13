@@ -518,6 +518,22 @@ export enum DeliveryPaymentStatus {
   COD = 'COD',
 }
 
+/**
+ * Origen de una tasa de cambio. Distinguir la fuente importa: la contabilidad
+ * y los reportes fiscales deben usar la tasa oficial del banco central, aunque
+ * el negocio venda al público con su propia tasa comercial.
+ */
+export enum ExchangeRateSource {
+  /** Publicada por el banco central (en Nicaragua, el BCN). */
+  OFFICIAL = 'OFFICIAL',
+  /** Tasa con la que el negocio opera de cara al público. */
+  COMMERCIAL = 'COMMERCIAL',
+  /** Capturada a mano por un usuario. */
+  MANUAL = 'MANUAL',
+  /** Importada desde un servicio externo. */
+  API = 'API',
+}
+
 // ─── Registro de enums para GraphQL (code-first) ────────────────────────────
 
 registerEnumType(UserStatus, { name: 'UserStatus' });
@@ -600,3 +616,4 @@ registerEnumType(PriceHistoryChangeType, { name: 'PriceHistoryChangeType' });
 registerEnumType(DeliveryStatus, { name: 'DeliveryStatus' });
 registerEnumType(DeliveryType, { name: 'DeliveryType' });
 registerEnumType(DeliveryPaymentStatus, { name: 'DeliveryPaymentStatus' });
+registerEnumType(ExchangeRateSource, { name: 'ExchangeRateSource' });
