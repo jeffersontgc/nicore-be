@@ -1,0 +1,52 @@
+import { ArgsType, Field, Int } from '@nestjs/graphql';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Min,
+} from 'class-validator';
+import { SaleStatus } from '../../utils/enums';
+
+/** Argumentos de consulta paginada de ventas. */
+@ArgsType()
+export class FetchSalesArgs {
+  /** Página a consultar (1-indexada). */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Field(() => Int, { defaultValue: 1 })
+  page: number;
+
+  /** Cantidad de registros por página. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Field(() => Int, { defaultValue: 20 })
+  take: number;
+
+  /** Texto de búsqueda por número de venta o nombre del cliente. */
+  @IsOptional()
+  @IsString()
+  @Field(() => String, { nullable: true })
+  search?: string;
+
+  /** Filtrar por estado de la venta. */
+  @IsOptional()
+  @IsEnum(SaleStatus)
+  @Field(() => SaleStatus, { nullable: true })
+  status?: SaleStatus;
+
+  /** Filtrar por tienda (uuid). */
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  storeUuid?: string;
+
+  /** Filtrar por cliente (uuid). */
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  customerUuid?: string;
+}

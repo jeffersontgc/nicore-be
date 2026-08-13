@@ -1,0 +1,128 @@
+# 🔐 Autenticación y autorización
+
+El módulo `src/auth/` implementa autenticación con JWT de dos tokens y sesiones persistidas en base de datos.
+
+## Piezas
+
+```
+src/auth/
+├── auth.module.ts          Registra JwtModule, PassportModule y las entidades User/UserSession
+├── auth.service.ts         Toda la lógica: registro, login, rotación, revocación, cambio de contraseña
+├── auth.resolver.ts        API GraphQL
+├── auth.controller.ts      Espejo REST en /auth (para clientes que no usan GraphQL)
+├── auth.cookies.ts         Helpers de la cookie httpOnly del refresh token
+├── decorators/
+│   ├── current-user.decorator.ts       @CurrentUser() en resolvers GraphQL
+│   ├── current-user-rest.decorator.ts  @CurrentUserRest() en controllers REST
+│   └── public.decorator.ts             @Public() marca un handler como abierto
+├── dto/                    RegisterInput, LoginInput, ChangePasswordInput
+├── guards/
+│   ├── gql-auth.guard.ts   GqlAuthGuard — protege resolvers
+│   └── jwt-auth.guard.ts   JwtAuthGuard — protege controllers
+├── models/                 AuthResponse, AccessTokenResponse
+└── strategies/jwt.strategy.ts   Valida el access token y revalida al usuario en cada petición
+```
+
+## Modelo de tokens
+
+| Token | Vida | Dónde viaja | Contenido |
+|---|---|---|---|
+| **Access token** | `JWT_ACCESS_EXPIRATION` (15m por defecto) | Header `Authorization: Bearer …` | `{ sub: user.uuid, email }` |
+| **Refresh token** | `JWT_REFRESH_EXPIRATION` (7d por defecto) | Cookie httpOnly `ms_refresh_token` | `{ sub: user.uuid, sid: session.uuid }` |
+
+Decisiones de seguridad:
+
+- **El payload del access token es mínimo.** No incluye roles ni permisos: un JWT no verificado del lado servidor es falsificable en su contenido si se confía ciegamente. Los permisos se resuelven consultando la base de datos.
+- **El refresh token nunca se devuelve en el cuerpo de la respuesta.** Va en cookie `httpOnly`, `sameSite: strict`, y `secure` en producción, de modo que JavaScript del navegador no puede leerlo (mitiga XSS) ni un sitio externo enviarlo (mitiga CSRF).
+- **Se guarda el hash bcrypt del refresh token**, no el token. Si la base de datos se filtra, los refresh tokens siguen sin ser utilizables.
+- **Rotación con detección de reutilización.** Cada `refreshToken` emite un token nuevo y sustituye el hash almacenado. Si llega un refresh que no coincide con el hash actual de una sesión activa, se asume que el token fue robado y se revoca la sesión completa.
+- **Contraseñas con bcrypt a 12 rondas.**
+- **`JwtStrategy.validate` revalida el usuario en cada petición**: si fue eliminado, suspendido o desactivado, el token deja de servir de inmediato sin esperar a que expire.
+- **Mensajes de login genéricos** (`Credenciales inválidas`): no revelan si el correo existe.
+
+## Registro: usuario + membresía
+
+El registro no crea solo la fila en `users`. Un usuario sin membresía no puede acceder a ninguna tienda, así que **`UsersService.create()` crea el usuario y su `users_tenants` dentro de una misma transacción**; si algo falla, no queda una cuenta inutilizable a medio crear.
+
+`AuthService.register()` solo delega y emite los tokens: la creación de usuarios pertenece a `UsersService`, no al módulo de autenticación.
+
+```
+AuthService.register()
+  └─► UsersService.create()            ← transacción
+        ├─ INSERT users
+        ├─ RolesService.resolveOwnerRole()  ← rol OWNER (se crea la primera vez)
+        └─ INSERT users_tenants (is_owner = true, status = ACTIVE, joined_at = now)
+  └─► issueTokens()                    ← crea user_sessions y firma los tokens
+```
+
+La membresía se crea con:
+
+| Campo | Valor |
+|---|---|
+| `role_id` | rol `OWNER` de alcance `STORE` |
+| `is_owner` | `true` — quien se registra por su cuenta es dueño de su tenant |
+| `status` | `ACTIVE` |
+| `joined_at` | ahora |
+| `created_by` | el propio usuario |
+
+`RolesService.resolveOwnerRole()` hace *get-or-create* del rol `OWNER` participando en la transacción del llamador, de modo que el registro funciona en una base recién migrada sin depender de haber ejecutado un seed.
+
+`CreateUserInput` acepta un `roleCode` opcional: cuando se indica (caso de usuarios invitados a una tienda existente) se busca ese rol con `RolesService.findByCode()` y la membresía se crea con `is_owner = false`.
+
+## Sesiones
+
+Cada login crea una fila en `user_sessions` con IP, user-agent, nombre del dispositivo y fecha de expiración. Esto permite:
+
+- Listar los dispositivos conectados (`mySessions`).
+- Revocar una sesión concreta (`revokeSession`).
+- Cerrar sesión en todos los dispositivos (`logoutAll`), que también ocurre automáticamente al cambiar la contraseña.
+
+Estados de sesión (`session_status`): `ACTIVE`, `REVOKED`, `EXPIRED`.
+
+## API GraphQL
+
+```graphql
+mutation { register(input: {...}) { accessToken expiresIn user { uuid email } } }
+mutation { login(input: { email: "...", password: "..." }) { accessToken expiresIn user { uuid } } }
+mutation { refreshToken { accessToken expiresIn } }   # lee la cookie
+mutation { logout { status message } }
+mutation { logoutAll { status message } }
+mutation { changePassword(input: { currentPassword: "...", newPassword: "..." }) { status } }
+mutation { revokeSession(uuid: "...") { status } }
+query    { mySessions { uuid deviceName ipAddress lastUsedAt } }
+query    { me { uuid firstname email } }
+query    { myTenants { uuid isOwner role { name code } } }
+```
+
+## API REST
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | `/auth/register` | Registro + sesión |
+| POST | `/auth/login` | Inicio de sesión |
+| POST | `/auth/refresh` | Rota el access token con la cookie |
+| POST | `/auth/logout` | Cierra la sesión actual |
+| POST | `/auth/logout-all` | Cierra todas las sesiones (requiere Bearer) |
+| POST | `/auth/change-password` | Cambia la contraseña (requiere Bearer) |
+| GET | `/auth/sessions` | Sesiones activas (requiere Bearer) |
+
+Todos los endpoints REST de `/auth` están bajo el perfil de rate limiting `auth` (30 peticiones / 15 min en producción).
+
+## Proteger un resolver
+
+```ts
+@Query(() => Product, { name: 'product' })
+@UseGuards(GqlAuthGuard)
+findOne(
+  @CurrentUser() user: ValidatedUser,
+  @Args('uuid', { type: () => String }) uuid: string,
+) {
+  return this.productsService.findOne(uuid);
+}
+```
+
+No hay guard global: la protección es explícita por método, para que quede visible en el código qué es público y qué no.
+
+## Modelo de permisos
+
+El esquema incluye `roles`, `permissions`, `role_permissions` y `users_tenants`, con roles de alcance `SYSTEM` o `STORE`. Las entidades y las consultas de lectura están definidas en `src/roles/`, pero **la evaluación de permisos (guard de roles/permisos) todavía no está implementada** — es el siguiente paso natural sobre esta base.

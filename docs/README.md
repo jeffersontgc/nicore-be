@@ -1,0 +1,20 @@
+# 📚 Documentación
+
+| Documento | Contenido |
+|---|---|
+| [architecture.md](./architecture.md) | Stack, organización del código, flujo de una petición y decisiones de diseño |
+| [standards.md](./standards.md) | **Especificación normativa** para construir módulos: plantillas de entidad, DTO, servicio, resolver y módulo |
+| [database.md](./database.md) | Esquema, migraciones, convenciones de mapeo y modelo multi-tenant |
+| [entity-map.md](./entity-map.md) | Mapa canónico tabla → módulo → clase → archivo (134 entidades) |
+| [auth.md](./auth.md) | Autenticación JWT, sesiones, rotación de tokens, guards y decoradores |
+| [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 19 módulos de dominio |
+| [api.md](./api.md) | Referencia de operaciones GraphQL y endpoints REST |
+| [realtime.md](./realtime.md) | WebSockets: handshake, salas y eventos |
+| [development.md](./development.md) | Puesta en marcha, Docker, comandos y flujo de trabajo |
+
+## Por dónde empezar
+
+- **Vas a levantar el proyecto** → [development.md](./development.md)
+- **Vas a escribir un módulo nuevo** → [standards.md](./standards.md), y usa `src/products/` como referencia viva
+- **Vas a implementar lógica de negocio** → [database.md](./database.md) para entender el modelo, luego [entity-map.md](./entity-map.md) para localizar las clases
+- **Vas a integrar un cliente** → [api.md](./api.md) y [auth.md](./auth.md)

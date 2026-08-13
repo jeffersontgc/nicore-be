@@ -1,0 +1,602 @@
+import { registerEnumType } from '@nestjs/graphql';
+
+// ─── Enums del dominio (generados desde mystoresystem.sql) ──────────────────
+
+export enum UserStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  SUSPENDED = 'SUSPENDED',
+  PENDING = 'PENDING',
+}
+
+export enum UserTenantStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  INVITED = 'INVITED',
+  SUSPENDED = 'SUSPENDED',
+}
+
+export enum StoreStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  SUSPENDED = 'SUSPENDED',
+}
+
+export enum BranchStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+}
+
+export enum RoleScope {
+  SYSTEM = 'SYSTEM',
+  STORE = 'STORE',
+}
+
+export enum SessionStatus {
+  ACTIVE = 'ACTIVE',
+  REVOKED = 'REVOKED',
+  EXPIRED = 'EXPIRED',
+}
+
+export enum ProductStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  ARCHIVED = 'ARCHIVED',
+}
+
+export enum ProductType {
+  PRODUCT = 'PRODUCT',
+  SERVICE = 'SERVICE',
+}
+
+export enum ProductTrackingType {
+  NONE = 'NONE',
+  BATCH = 'BATCH',
+  SERIAL = 'SERIAL',
+  BATCH_AND_SERIAL = 'BATCH_AND_SERIAL',
+}
+
+export enum CustomerType {
+  PERSON = 'PERSON',
+  BUSINESS = 'BUSINESS',
+}
+
+export enum CustomerStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  BLOCKED = 'BLOCKED',
+}
+
+export enum SalesQuoteStatus {
+  DRAFT = 'DRAFT',
+  SENT = 'SENT',
+  ACCEPTED = 'ACCEPTED',
+  REJECTED = 'REJECTED',
+  EXPIRED = 'EXPIRED',
+  CONVERTED = 'CONVERTED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum SalesOrderStatus {
+  DRAFT = 'DRAFT',
+  CONFIRMED = 'CONFIRMED',
+  PARTIALLY_FULFILLED = 'PARTIALLY_FULFILLED',
+  FULFILLED = 'FULFILLED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum SaleStatus {
+  DRAFT = 'DRAFT',
+  COMPLETED = 'COMPLETED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CREDIT = 'CREDIT',
+  CANCELLED = 'CANCELLED',
+  PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
+  REFUNDED = 'REFUNDED',
+}
+
+export enum SaleSource {
+  POS = 'POS',
+  ORDER = 'ORDER',
+  QUOTE = 'QUOTE',
+  ONLINE = 'ONLINE',
+  API = 'API',
+  IMPORT = 'IMPORT',
+  OTHER = 'OTHER',
+}
+
+export enum DiscountType {
+  PERCENTAGE = 'PERCENTAGE',
+  FIXED = 'FIXED',
+}
+
+export enum PromotionType {
+  PERCENTAGE = 'PERCENTAGE',
+  FIXED = 'FIXED',
+}
+
+export enum PaymentMethodType {
+  CASH = 'CASH',
+  CARD = 'CARD',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  MOBILE_PAYMENT = 'MOBILE_PAYMENT',
+  CHECK = 'CHECK',
+  CREDIT = 'CREDIT',
+  OTHER = 'OTHER',
+}
+
+export enum PaymentStatus {
+  PENDING = 'PENDING',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED',
+  CANCELLED = 'CANCELLED',
+  REFUNDED = 'REFUNDED',
+  PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
+}
+
+export enum ReturnStatus {
+  DRAFT = 'DRAFT',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum RefundStatus {
+  PENDING = 'PENDING',
+  COMPLETED = 'COMPLETED',
+  PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum DocumentType {
+  QUOTE = 'QUOTE',
+  ORDER = 'ORDER',
+  RECEIPT = 'RECEIPT',
+  INVOICE = 'INVOICE',
+  CREDIT_NOTE = 'CREDIT_NOTE',
+}
+
+export enum CashSessionStatus {
+  OPEN = 'OPEN',
+  CLOSED = 'CLOSED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum CashMovementType {
+  SALE = 'SALE',
+  REFUND = 'REFUND',
+  DEPOSIT = 'DEPOSIT',
+  WITHDRAWAL = 'WITHDRAWAL',
+  ADJUSTMENT = 'ADJUSTMENT',
+  OPENING = 'OPENING',
+  CLOSING = 'CLOSING',
+}
+
+export enum CreditTransactionType {
+  CHARGE = 'CHARGE',
+  PAYMENT = 'PAYMENT',
+  ADJUSTMENT = 'ADJUSTMENT',
+  REFUND = 'REFUND',
+  REVERSAL = 'REVERSAL',
+}
+
+export enum InventoryMovementType {
+  PURCHASE_IN = 'PURCHASE_IN',
+  SALE_OUT = 'SALE_OUT',
+  RETURN_IN = 'RETURN_IN',
+  PURCHASE_RETURN_OUT = 'PURCHASE_RETURN_OUT',
+  TRANSFER_IN = 'TRANSFER_IN',
+  TRANSFER_OUT = 'TRANSFER_OUT',
+  ADJUSTMENT_IN = 'ADJUSTMENT_IN',
+  ADJUSTMENT_OUT = 'ADJUSTMENT_OUT',
+  DAMAGE_OUT = 'DAMAGE_OUT',
+  EXPIRATION_OUT = 'EXPIRATION_OUT',
+  RESERVATION = 'RESERVATION',
+  RESERVATION_RELEASE = 'RESERVATION_RELEASE',
+  STOCK_COUNT = 'STOCK_COUNT',
+  MANUAL = 'MANUAL',
+}
+
+export enum InventoryAdjustmentStatus {
+  DRAFT = 'DRAFT',
+  POSTED = 'POSTED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum InventoryTransferStatus {
+  DRAFT = 'DRAFT',
+  REQUESTED = 'REQUESTED',
+  APPROVED = 'APPROVED',
+  IN_TRANSIT = 'IN_TRANSIT',
+  RECEIVED = 'RECEIVED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum InventoryCountStatus {
+  DRAFT = 'DRAFT',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum InventoryReservationStatus {
+  RESERVED = 'RESERVED',
+  RELEASED = 'RELEASED',
+  CONSUMED = 'CONSUMED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum SupplierStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  BLOCKED = 'BLOCKED',
+}
+
+export enum SupplierType {
+  PERSON = 'PERSON',
+  BUSINESS = 'BUSINESS',
+}
+
+export enum PurchaseOrderStatus {
+  DRAFT = 'DRAFT',
+  SENT = 'SENT',
+  CONFIRMED = 'CONFIRMED',
+  PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
+  RECEIVED = 'RECEIVED',
+  CANCELLED = 'CANCELLED',
+  CLOSED = 'CLOSED',
+}
+
+export enum PurchaseReceiptStatus {
+  DRAFT = 'DRAFT',
+  RECEIVED = 'RECEIVED',
+  PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum PurchaseStatus {
+  DRAFT = 'DRAFT',
+  RECEIVED = 'RECEIVED',
+  POSTED = 'POSTED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CREDIT = 'CREDIT',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum PurchasePaymentStatus {
+  PENDING = 'PENDING',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED',
+  CANCELLED = 'CANCELLED',
+  REFUNDED = 'REFUNDED',
+  PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
+}
+
+export enum PurchaseReturnStatus {
+  DRAFT = 'DRAFT',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum SupplierTransactionType {
+  PURCHASE = 'PURCHASE',
+  PAYMENT = 'PAYMENT',
+  RETURN = 'RETURN',
+  ADJUSTMENT = 'ADJUSTMENT',
+  REVERSAL = 'REVERSAL',
+}
+
+export enum CommissionRuleType {
+  SALE_PERCENTAGE = 'SALE_PERCENTAGE',
+  FIXED_PER_SALE = 'FIXED_PER_SALE',
+  FIXED_PER_ITEM = 'FIXED_PER_ITEM',
+  PRODUCT_PERCENTAGE = 'PRODUCT_PERCENTAGE',
+  CATEGORY_PERCENTAGE = 'CATEGORY_PERCENTAGE',
+  SERVICE_PERCENTAGE = 'SERVICE_PERCENTAGE',
+  TARGET_BONUS = 'TARGET_BONUS',
+}
+
+export enum CommissionStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  PAID = 'PAID',
+  REVERSED = 'REVERSED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum AuditAction {
+  CREATE = 'CREATE',
+  UPDATE = 'UPDATE',
+  DELETE = 'DELETE',
+  RESTORE = 'RESTORE',
+  LOGIN = 'LOGIN',
+  LOGOUT = 'LOGOUT',
+  LOGIN_FAILED = 'LOGIN_FAILED',
+  PASSWORD_CHANGED = 'PASSWORD_CHANGED',
+  PASSWORD_RESET = 'PASSWORD_RESET',
+  EMAIL_VERIFIED = 'EMAIL_VERIFIED',
+  INVITE_CREATED = 'INVITE_CREATED',
+  INVITE_ACCEPTED = 'INVITE_ACCEPTED',
+  PERMISSION_GRANTED = 'PERMISSION_GRANTED',
+  PERMISSION_REVOKED = 'PERMISSION_REVOKED',
+  ROLE_ASSIGNED = 'ROLE_ASSIGNED',
+  ROLE_CHANGED = 'ROLE_CHANGED',
+  STATUS_CHANGED = 'STATUS_CHANGED',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+  POSTED = 'POSTED',
+  EXPORTED = 'EXPORTED',
+  IMPORTED = 'IMPORTED',
+  OTHER = 'OTHER',
+}
+
+export enum AuditActorType {
+  USER = 'USER',
+  SYSTEM = 'SYSTEM',
+  API = 'API',
+  JOB = 'JOB',
+}
+
+export enum NotificationChannel {
+  IN_APP = 'IN_APP',
+  EMAIL = 'EMAIL',
+  SMS = 'SMS',
+  PUSH = 'PUSH',
+  WHATSAPP = 'WHATSAPP',
+}
+
+export enum NotificationPriority {
+  LOW = 'LOW',
+  NORMAL = 'NORMAL',
+  HIGH = 'HIGH',
+  URGENT = 'URGENT',
+}
+
+export enum NotificationStatus {
+  PENDING = 'PENDING',
+  PROCESSING = 'PROCESSING',
+  SENT = 'SENT',
+  PARTIALLY_SENT = 'PARTIALLY_SENT',
+  FAILED = 'FAILED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum NotificationDeliveryStatus {
+  PENDING = 'PENDING',
+  PROCESSING = 'PROCESSING',
+  SENT = 'SENT',
+  DELIVERED = 'DELIVERED',
+  FAILED = 'FAILED',
+  BOUNCED = 'BOUNCED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum NotificationRecipientType {
+  USER = 'USER',
+  STORE = 'STORE',
+  ROLE = 'ROLE',
+  SYSTEM = 'SYSTEM',
+}
+
+export enum NotificationPreferenceStatus {
+  ENABLED = 'ENABLED',
+  DISABLED = 'DISABLED',
+}
+
+export enum AccountingAccountType {
+  ASSET = 'ASSET',
+  LIABILITY = 'LIABILITY',
+  EQUITY = 'EQUITY',
+  REVENUE = 'REVENUE',
+  EXPENSE = 'EXPENSE',
+}
+
+export enum AccountingNormalBalance {
+  DEBIT = 'DEBIT',
+  CREDIT = 'CREDIT',
+}
+
+export enum AccountingPeriodStatus {
+  OPEN = 'OPEN',
+  CLOSED = 'CLOSED',
+  LOCKED = 'LOCKED',
+}
+
+export enum JournalEntryStatus {
+  DRAFT = 'DRAFT',
+  POSTED = 'POSTED',
+  VOIDED = 'VOIDED',
+  REVERSED = 'REVERSED',
+}
+
+export enum FinancialAccountType {
+  BANK = 'BANK',
+  CASH = 'CASH',
+  OTHER = 'OTHER',
+}
+
+export enum BankTransactionType {
+  DEPOSIT = 'DEPOSIT',
+  WITHDRAWAL = 'WITHDRAWAL',
+  FEE = 'FEE',
+  INTEREST = 'INTEREST',
+  TRANSFER_IN = 'TRANSFER_IN',
+  TRANSFER_OUT = 'TRANSFER_OUT',
+  ADJUSTMENT = 'ADJUSTMENT',
+  OTHER = 'OTHER',
+}
+
+export enum BankReconciliationStatus {
+  DRAFT = 'DRAFT',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum ExpenseStatus {
+  DRAFT = 'DRAFT',
+  APPROVED = 'APPROVED',
+  POSTED = 'POSTED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum ExpensePaymentStatus {
+  PENDING = 'PENDING',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum AppointmentStatus {
+  SCHEDULED = 'SCHEDULED',
+  CONFIRMED = 'CONFIRMED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+  NO_SHOW = 'NO_SHOW',
+  RESCHEDULED = 'RESCHEDULED',
+}
+
+export enum AppointmentPaymentStatus {
+  UNPAID = 'UNPAID',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+}
+
+export enum AppointmentSource {
+  MANUAL = 'MANUAL',
+  ONLINE = 'ONLINE',
+  PHONE = 'PHONE',
+  WHATSAPP = 'WHATSAPP',
+  API = 'API',
+}
+
+export enum AttachmentStatus {
+  ACTIVE = 'ACTIVE',
+  ARCHIVED = 'ARCHIVED',
+  DELETED = 'DELETED',
+}
+
+export enum AttachmentVisibility {
+  PRIVATE = 'PRIVATE',
+  STORE = 'STORE',
+  PUBLIC = 'PUBLIC',
+}
+
+export enum PriceHistoryChangeType {
+  CREATE = 'CREATE',
+  UPDATE = 'UPDATE',
+  DEACTIVATE = 'DEACTIVATE',
+  OTHER = 'OTHER',
+}
+
+export enum DeliveryStatus {
+  PENDING = 'PENDING',
+  PREPARING = 'PREPARING',
+  READY = 'READY',
+  IN_TRANSIT = 'IN_TRANSIT',
+  DELIVERED = 'DELIVERED',
+  FAILED = 'FAILED',
+  CANCELLED = 'CANCELLED',
+  RETURNED = 'RETURNED',
+}
+
+export enum DeliveryType {
+  PICKUP = 'PICKUP',
+  LOCAL_DELIVERY = 'LOCAL_DELIVERY',
+  THIRD_PARTY = 'THIRD_PARTY',
+}
+
+export enum DeliveryPaymentStatus {
+  UNPAID = 'UNPAID',
+  PAID = 'PAID',
+  COD = 'COD',
+}
+
+// ─── Registro de enums para GraphQL (code-first) ────────────────────────────
+
+registerEnumType(UserStatus, { name: 'UserStatus' });
+registerEnumType(UserTenantStatus, { name: 'UserTenantStatus' });
+registerEnumType(StoreStatus, { name: 'StoreStatus' });
+registerEnumType(BranchStatus, { name: 'BranchStatus' });
+registerEnumType(RoleScope, { name: 'RoleScope' });
+registerEnumType(SessionStatus, { name: 'SessionStatus' });
+registerEnumType(ProductStatus, { name: 'ProductStatus' });
+registerEnumType(ProductType, { name: 'ProductType' });
+registerEnumType(ProductTrackingType, { name: 'ProductTrackingType' });
+registerEnumType(CustomerType, { name: 'CustomerType' });
+registerEnumType(CustomerStatus, { name: 'CustomerStatus' });
+registerEnumType(SalesQuoteStatus, { name: 'SalesQuoteStatus' });
+registerEnumType(SalesOrderStatus, { name: 'SalesOrderStatus' });
+registerEnumType(SaleStatus, { name: 'SaleStatus' });
+registerEnumType(SaleSource, { name: 'SaleSource' });
+registerEnumType(DiscountType, { name: 'DiscountType' });
+registerEnumType(PromotionType, { name: 'PromotionType' });
+registerEnumType(PaymentMethodType, { name: 'PaymentMethodType' });
+registerEnumType(PaymentStatus, { name: 'PaymentStatus' });
+registerEnumType(ReturnStatus, { name: 'ReturnStatus' });
+registerEnumType(RefundStatus, { name: 'RefundStatus' });
+registerEnumType(DocumentType, { name: 'DocumentType' });
+registerEnumType(CashSessionStatus, { name: 'CashSessionStatus' });
+registerEnumType(CashMovementType, { name: 'CashMovementType' });
+registerEnumType(CreditTransactionType, { name: 'CreditTransactionType' });
+registerEnumType(InventoryMovementType, { name: 'InventoryMovementType' });
+registerEnumType(InventoryAdjustmentStatus, {
+  name: 'InventoryAdjustmentStatus',
+});
+registerEnumType(InventoryTransferStatus, { name: 'InventoryTransferStatus' });
+registerEnumType(InventoryCountStatus, { name: 'InventoryCountStatus' });
+registerEnumType(InventoryReservationStatus, {
+  name: 'InventoryReservationStatus',
+});
+registerEnumType(SupplierStatus, { name: 'SupplierStatus' });
+registerEnumType(SupplierType, { name: 'SupplierType' });
+registerEnumType(PurchaseOrderStatus, { name: 'PurchaseOrderStatus' });
+registerEnumType(PurchaseReceiptStatus, { name: 'PurchaseReceiptStatus' });
+registerEnumType(PurchaseStatus, { name: 'PurchaseStatus' });
+registerEnumType(PurchasePaymentStatus, { name: 'PurchasePaymentStatus' });
+registerEnumType(PurchaseReturnStatus, { name: 'PurchaseReturnStatus' });
+registerEnumType(SupplierTransactionType, { name: 'SupplierTransactionType' });
+registerEnumType(CommissionRuleType, { name: 'CommissionRuleType' });
+registerEnumType(CommissionStatus, { name: 'CommissionStatus' });
+registerEnumType(AuditAction, { name: 'AuditAction' });
+registerEnumType(AuditActorType, { name: 'AuditActorType' });
+registerEnumType(NotificationChannel, { name: 'NotificationChannel' });
+registerEnumType(NotificationPriority, { name: 'NotificationPriority' });
+registerEnumType(NotificationStatus, { name: 'NotificationStatus' });
+registerEnumType(NotificationDeliveryStatus, {
+  name: 'NotificationDeliveryStatus',
+});
+registerEnumType(NotificationRecipientType, {
+  name: 'NotificationRecipientType',
+});
+registerEnumType(NotificationPreferenceStatus, {
+  name: 'NotificationPreferenceStatus',
+});
+registerEnumType(AccountingAccountType, { name: 'AccountingAccountType' });
+registerEnumType(AccountingNormalBalance, { name: 'AccountingNormalBalance' });
+registerEnumType(AccountingPeriodStatus, { name: 'AccountingPeriodStatus' });
+registerEnumType(JournalEntryStatus, { name: 'JournalEntryStatus' });
+registerEnumType(FinancialAccountType, { name: 'FinancialAccountType' });
+registerEnumType(BankTransactionType, { name: 'BankTransactionType' });
+registerEnumType(BankReconciliationStatus, {
+  name: 'BankReconciliationStatus',
+});
+registerEnumType(ExpenseStatus, { name: 'ExpenseStatus' });
+registerEnumType(ExpensePaymentStatus, { name: 'ExpensePaymentStatus' });
+registerEnumType(AppointmentStatus, { name: 'AppointmentStatus' });
+registerEnumType(AppointmentPaymentStatus, {
+  name: 'AppointmentPaymentStatus',
+});
+registerEnumType(AppointmentSource, { name: 'AppointmentSource' });
+registerEnumType(AttachmentStatus, { name: 'AttachmentStatus' });
+registerEnumType(AttachmentVisibility, { name: 'AttachmentVisibility' });
+registerEnumType(PriceHistoryChangeType, { name: 'PriceHistoryChangeType' });
+registerEnumType(DeliveryStatus, { name: 'DeliveryStatus' });
+registerEnumType(DeliveryType, { name: 'DeliveryType' });
+registerEnumType(DeliveryPaymentStatus, { name: 'DeliveryPaymentStatus' });

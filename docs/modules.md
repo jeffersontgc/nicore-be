@@ -1,0 +1,110 @@
+# 🧩 Módulos
+
+19 módulos de dominio, más `auth`, `realtime` y la infraestructura común. Todos siguen la estructura de [standards.md](./standards.md).
+
+> **Estado actual:** las entidades, relaciones y configuración están completas. Los servicios de dominio exponen solo **consultas de lectura** (listados paginados y búsqueda por `uuid`); no hay mutaciones ni lógica de negocio todavía. `auth` es la excepción: está implementado de extremo a extremo.
+
+## Identidad y acceso
+
+### `auth`
+Autenticación completa con JWT, sesiones persistidas y rotación de refresh tokens. Documentado aparte en [auth.md](./auth.md).
+
+### `users`
+Entidades: `User`, `UserSession`, `UserInvitation`, `UserTenant`, `UserTenantStore`, `UserTenantBranch`.
+Queries: `me`, `myTenants`, `users` (paginado), `user`. Mutación: `updateMyProfile`.
+
+`UsersService.create()` es el único punto de creación de usuarios: crea la fila en `users` **y su membresía en `users_tenants`** dentro de una transacción. `AuthService.register()` lo invoca; ver [auth.md](./auth.md#registro-usuario--membresía).
+
+### `roles`
+Entidades: `Role`, `Permission`, `RolePermission`.
+Queries: `roles`, `role` (con sus permisos), `permissions`.
+`RolesService` expone además `findByCode()` y `resolveOwnerRole()`, usados al crear la membresía de un usuario nuevo.
+
+## Organización
+
+### `stores`
+Entidades: `BusinessType`, `Store`, `StoreBranch`, `StoreSetting`, `BranchSetting`, `DocumentSequence`.
+Queries: `stores` (paginado), `store`, `businessTypes`, `storeBranches`.
+`DocumentSequence` gobierna la numeración de cotizaciones, órdenes, recibos, facturas y notas de crédito por tienda o sucursal.
+
+### `employees`
+14 entidades: `Employee`, `EmployeeUser`, `EmployeeBranch`, `Department`, `Position`, `EmployeePosition`, `EmployeeContract`, `EmployeeCompensation`, `EmployeeSchedule`, `EmployeeAttendance`, `EmployeeLeaveType`, `EmployeeLeave`, `EmployeeDocument`, `EmployeeStatusHistory`.
+Queries: `employees` (paginado), `employee`, `departments`, `positions`.
+`EmployeeUser` vincula opcionalmente un empleado con una cuenta de usuario: no todo empleado accede al sistema.
+
+## Catálogo y clientes
+
+### `products`
+11 entidades: `Category` (jerárquica), `Brand`, `Unit`, `Product`, `ProductVariant`, `PriceList`, `PriceListItem`, `Tax`, `ProductVariantTax`, `ProductPriceHistory`, `ProductCostHistory`.
+Queries: `products` (paginado, con filtros por categoría, marca y estado), `product`, `categories`, `brands`, `units`, `taxes`, `priceLists`.
+El stock y los precios viven en la **variante**, no en el producto. `ProductVariant.trackingType` decide si se rastrea por lote, serie, ambos o ninguno.
+
+### `customers`
+Entidades: `Customer`, `CustomerAddress`, `CustomerCreditAccount`, `CustomerCreditTransaction`.
+Queries: `customers` (paginado), `customer`, `customerAddresses`.
+
+### `suppliers`
+Entidades: `Supplier`, `SupplierContact`, `SupplierAddress`, `SupplierProduct`, `SupplierCreditAccount`, `SupplierAccountTransaction`.
+Queries: `suppliers` (paginado), `supplier`.
+
+## Operación comercial
+
+### `sales`
+19 entidades. Flujo `SalesQuote` → `SalesOrder` → `Sale`, más `SaleItem`, `SaleItemTax`, `SaleSeller`, `SaleDiscount`, `SaleItemDiscount`, `PaymentMethod`, `SalePayment`, `SaleStatusHistory`, `Promotion` (+ productos y categorías), `SaleReturn`, `SaleReturnItem`, `SaleReturnPayment`.
+Queries: `sales`, `sale`, `salesOrders`, `salesOrder`, `salesQuotes`, `salesQuote`, `paymentMethods`.
+`SaleSeller` permite repartir una venta entre varios vendedores, base del cálculo de comisiones.
+
+### `cash-registers`
+Entidades: `CashRegister`, `CashRegisterSession`, `CashMovement`.
+Queries: `cashRegisters` (paginado), `cashRegister`.
+
+### `inventory`
+11 entidades: `InventoryBalance`, `InventoryMovement`, `InventoryLot`, `InventorySerial`, `InventoryAdjustment` (+ ítems), `StockTransfer` (+ ítems), `InventoryCount` (+ ítems), `InventoryReservation`.
+Queries: `inventoryBalances`, `inventoryMovements`, `inventoryAdjustment`, `stockTransfer`, `inventoryCount`.
+`InventoryBalance` guarda el saldo por variante y sucursal; `InventoryMovement` es el libro de todos los movimientos con su tipo.
+
+### `purchases`
+10 entidades. Flujo `PurchaseOrder` → `PurchaseReceipt` → `Purchase`, más ítems, impuestos, `PurchasePayment`, `PurchaseReturn` (+ ítems).
+Queries: `purchases`, `purchase`, `purchaseOrders`, `purchaseOrder`.
+
+### `deliveries`
+Entidades: `Delivery`, `DeliveryItem`, `DeliveryStatusHistory`, `DeliveryAddress`.
+Queries: `deliveries` (paginado), `delivery`.
+
+### `appointments`
+Entidades: `ServiceCategory`, `Service`, `EmployeeService`, `Appointment`, `AppointmentService`, `AppointmentStatusHistory`.
+Queries: `appointments` (paginado), `appointment`, `services`, `serviceCategories`.
+Para negocios de servicios (salones, talleres): `EmployeeService` define qué empleado presta qué servicio.
+
+## Finanzas
+
+### `accounting`
+9 entidades: `AccountingPeriod`, `Account` (plan de cuentas jerárquico), `AccountingJournal`, `JournalEntry`, `JournalEntryLine`, `AccountingAccountMapping`, `FinancialAccount`, `BankTransaction`, `BankReconciliation`.
+Queries: `journalEntries` (paginado), `journalEntry` (con sus líneas), `accounts`, `financialAccounts`.
+
+### `expenses`
+Entidades: `ExpenseCategory`, `Expense`, `ExpenseItem`, `ExpensePayment`.
+Queries: `expenses` (paginado), `expense`, `expenseCategories`.
+
+### `commissions`
+Entidades: `CommissionPlan`, `CommissionRule`, `EmployeeCommissionPlan`, `CommissionEntry`.
+Queries: `commissionEntries` (paginado), `commissionPlans`, `commissionPlan`.
+
+## Transversales
+
+### `notifications`
+10 entidades: `NotificationTemplate`, `Notification`, `NotificationRecipient`, `NotificationDelivery`, `NotificationDeliveryAttempt`, `UserNotification`, `NotificationPreference`, `NotificationDevice`, `NotificationEvent`, `NotificationEventChannel`.
+Queries: `myNotifications` (paginado), `notification`.
+Único módulo con **cola BullMQ**: `notifications`, procesada por `NotificationsFanoutProcessor` (esqueleto, pendiente de implementar el reparto multicanal).
+
+### `audit`
+Entidades: `AuditLog`, `AuditLogChange`, `IdempotencyKey`.
+Queries: `auditLogs` (paginado), `auditLog`.
+`AuditLogChange` guarda el diff campo a campo. `IdempotencyKey` permite reintentar operaciones sin duplicarlas.
+
+### `attachments`
+Entidad: `Attachment` — adjuntos polimórficos (`entityType` + `entityId`) con visibilidad `PRIVATE`/`STORE`/`PUBLIC`.
+Queries: `attachments` (paginado), `attachment`.
+
+### `realtime`
+`RealtimeGateway` sobre socket.io. Ver [realtime.md](./realtime.md).
