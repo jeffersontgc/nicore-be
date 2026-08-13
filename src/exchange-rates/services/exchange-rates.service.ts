@@ -318,6 +318,14 @@ export class ExchangeRatesService {
     };
   }
 
+  /**
+   * Traduce el uuid de tienda a su id interno.
+   *
+   * Solo comprueba existencia: la autorización la resuelve TenantGuard antes
+   * de que la petición llegue aquí, y el alcance verificado se recibe como
+   * parámetro. Este método nunca debe usarse con un uuid que no haya pasado
+   * por el guard.
+   */
   private async resolveStoreId(uuid: string): Promise<number> {
     const store = await this.storeRepo.findOne({ where: { uuid } });
     if (!store) throw new NotFoundException(`Tienda ${uuid} no encontrada`);

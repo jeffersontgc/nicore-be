@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchProductsArgs } from '../dto/fetch-products.args';
 import { Brand } from '../entities/brand.entity';
 import { Category } from '../entities/category.entity';
@@ -31,11 +32,15 @@ export class ProductsService {
   ) {}
 
   /** Listado paginado de productos con búsqueda y filtros opcionales. */
-  async findAll(args: FetchProductsArgs) {
+  async findAll(scope: TenantScope, args: FetchProductsArgs) {
     const { page, take, search, categoryUuid, brandUuid, status } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<Product> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const baseWhere: FindOptionsWhere<Product> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
     if (categoryUuid) baseWhere.category = { uuid: categoryUuid };
     if (brandUuid) baseWhere.brand = { uuid: brandUuid };
@@ -62,10 +67,16 @@ export class ProductsService {
     };
   }
 
-  /** Obtiene un producto por su uuid con sus relaciones directas. */
-  async findOne(uuid: string): Promise<Product> {
+  /**
+   * Obtiene un producto por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * producto de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Product> {
     const product = await this.productRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { category: true, brand: true, variants: true },
     });
     if (!product) {
@@ -74,42 +85,42 @@ export class ProductsService {
     return product;
   }
 
-  /** Listado simple de categorías (filtrable por tienda). */
-  async findAllCategories(storeUuid?: string): Promise<Category[]> {
+  /** Listado simple de categorías del alcance. */
+  async findAllCategories(scope: TenantScope): Promise<Category[]> {
     return this.categoryRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }
 
-  /** Listado simple de marcas (filtrable por tienda). */
-  async findAllBrands(storeUuid?: string): Promise<Brand[]> {
+  /** Listado simple de marcas del alcance. */
+  async findAllBrands(scope: TenantScope): Promise<Brand[]> {
     return this.brandRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }
 
-  /** Listado simple de unidades de medida (filtrable por tienda). */
-  async findAllUnits(storeUuid?: string): Promise<Unit[]> {
+  /** Listado simple de unidades de medida del alcance. */
+  async findAllUnits(scope: TenantScope): Promise<Unit[]> {
     return this.unitRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }
 
-  /** Listado simple de impuestos (filtrable por tienda). */
-  async findAllTaxes(storeUuid?: string): Promise<Tax[]> {
+  /** Listado simple de impuestos del alcance. */
+  async findAllTaxes(scope: TenantScope): Promise<Tax[]> {
     return this.taxRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }
 
-  /** Listado simple de listas de precios (filtrable por tienda). */
-  async findAllPriceLists(storeUuid?: string): Promise<PriceList[]> {
+  /** Listado simple de listas de precios del alcance. */
+  async findAllPriceLists(scope: TenantScope): Promise<PriceList[]> {
     return this.priceListRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }

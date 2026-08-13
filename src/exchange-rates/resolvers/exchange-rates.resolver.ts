@@ -14,30 +14,35 @@ import { RegisterExchangeRateInput } from '../dto/register-exchange-rate.input';
 import { ExchangeRateSource } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
+import { TenantGuard } from '../../common/tenant/tenant.guard';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
 
+/**
+ * TenantGuard verifica el `storeUuid` de los argumentos contra las tiendas del
+ * usuario. Las tasas globales (sin tienda) son públicas para cualquier usuario
+ * autenticado: la publicación oficial del banco central no es información de
+ * un negocio concreto.
+ */
 @Resolver(() => ExchangeRate)
+@UseGuards(GqlAuthGuard, TenantGuard)
 export class ExchangeRatesResolver {
   constructor(private readonly exchangeRatesService: ExchangeRatesService) {}
 
   // ─── Consultas ──────────────────────────────────────────────────────────────
 
   @Query(() => ExchangeRatesPaginated, { name: 'exchangeRates' })
-  @UseGuards(GqlAuthGuard)
   findAll(@Args() args: FetchExchangeRatesArgs) {
     return this.exchangeRatesService.findAll(args);
   }
 
   @Query(() => [Currency], { name: 'currencies' })
-  @UseGuards(GqlAuthGuard)
   findAllCurrencies() {
     return this.exchangeRatesService.findAllCurrencies();
   }
 
   /** Tasa aplicable a una fecha, con respaldo a la última anterior. */
   @Query(() => ResolvedExchangeRate, { name: 'exchangeRate' })
-  @UseGuards(GqlAuthGuard)
   resolveRate(
     @Args('from', { type: () => String }) from: string,
     @Args('to', { type: () => String }) to: string,
@@ -58,7 +63,6 @@ export class ExchangeRatesResolver {
 
   /** Convierte un importe entre monedas usando la tasa de la fecha. */
   @Query(() => CurrencyConversion, { name: 'convertCurrency' })
-  @UseGuards(GqlAuthGuard)
   convert(
     @Args('amount', { type: () => Float }) amount: number,
     @Args('from', { type: () => String }) from: string,
@@ -73,7 +77,6 @@ export class ExchangeRatesResolver {
   // ─── Registro ───────────────────────────────────────────────────────────────
 
   @Mutation(() => SuccessResponse)
-  @UseGuards(GqlAuthGuard)
   registerExchangeRate(
     @CurrentUser() user: ValidatedUser,
     @Args('input') input: RegisterExchangeRateInput,

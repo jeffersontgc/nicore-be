@@ -18,6 +18,7 @@ const depthLimit = require('graphql-depth-limit') as (
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DatabaseModule } from './database/database.module';
+import { TenantModule } from './common/tenant/tenant.module';
 import config from './config';
 
 // Módulos transversales
@@ -132,6 +133,7 @@ import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
     }),
 
     // Transversales
+    TenantModule,
     AuthModule,
     RealtimeModule,
 

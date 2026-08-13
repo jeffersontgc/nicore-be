@@ -2,30 +2,47 @@ import { Injectable, UnauthorizedException, Inject } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import type { ConfigType } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
 import config from '../../config';
-import { UsersService } from '../../users/services/users.service';
-import { UserStatus } from '../../utils/enums';
+import { UserTenant } from '../../users/entities/user-tenant.entity';
+import { UserStatus, UserTenantStatus } from '../../utils/enums';
 
 /** Payload firmado dentro del access token. */
 export interface JwtPayload {
   /** uuid del usuario */
   sub: string;
   email: string;
+  /** uuid de la membresía (`users_tenants`) con la que opera la sesión */
+  tid: string;
   iat?: number;
   exp?: number;
 }
 
+/** Membresía activa de la sesión, con su rol. */
+export interface ValidatedTenant {
+  id: number;
+  uuid: string;
+  isOwner: boolean;
+  roleCode: string;
+  roleName: string;
+}
+
 /** Usuario validado que viaja en `req.user` tras pasar el guard. */
 export interface ValidatedUser {
+  id: number;
   uuid: string;
   email: string;
+  tenant: ValidatedTenant;
 }
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     @Inject(config.KEY) configService: ConfigType<typeof config>,
-    private readonly usersService: UsersService,
+    @InjectRepository(UserTenant)
+    private readonly userTenantRepo: Repository<UserTenant>,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -34,17 +51,45 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  /** Verifica que el usuario del token siga existiendo y esté activo. */
+  /**
+   * Carga la membresía con la que se firmó el token.
+   *
+   * La pertenencia se comprueba dentro del `where`, no con una condición
+   * aparte: si el usuario no tiene esa membresía activa, la consulta no
+   * devuelve nada y la petición muere aquí. Al ser parte de cargar al usuario,
+   * no hay forma de olvidar la verificación en un resolver.
+   *
+   * Con la misma consulta se recupera el usuario y su rol, que quedan
+   * disponibles en todos los resolvers vía `@CurrentUser()`.
+   */
   async validate(payload: JwtPayload): Promise<ValidatedUser> {
-    const user = await this.usersService.findByEmail(payload.email);
+    const tenant = await this.userTenantRepo.findOne({
+      where: {
+        uuid: payload.tid,
+        status: UserTenantStatus.ACTIVE,
+        user: { uuid: payload.sub },
+      },
+      relations: { user: true, role: true },
+    });
 
-    if (!user || user.uuid !== payload.sub) {
-      throw new UnauthorizedException('Usuario no encontrado');
+    if (!tenant) {
+      throw new UnauthorizedException('Sesión sin membresía válida');
     }
-    if (user.status !== UserStatus.ACTIVE) {
+    if (tenant.user.status !== UserStatus.ACTIVE) {
       throw new UnauthorizedException('Usuario inactivo o suspendido');
     }
 
-    return { uuid: user.uuid, email: user.email };
+    return {
+      id: tenant.user.id,
+      uuid: tenant.user.uuid,
+      email: tenant.user.email,
+      tenant: {
+        id: tenant.id,
+        uuid: tenant.uuid,
+        isOwner: tenant.isOwner,
+        roleCode: tenant.role.code,
+        roleName: tenant.role.name,
+      },
+    };
   }
 }

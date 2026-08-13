@@ -2,6 +2,7 @@ import {
   Injectable,
   Inject,
   UnauthorizedException,
+  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -15,8 +16,9 @@ import ms, { StringValue } from 'ms';
 import config from '../config';
 import { User } from '../users/entities/user.entity';
 import { UserSession } from '../users/entities/user-session.entity';
+import { UserTenant } from '../users/entities/user-tenant.entity';
 import { UsersService } from '../users/services/users.service';
-import { UserStatus, SessionStatus } from '../utils/enums';
+import { UserStatus, SessionStatus, UserTenantStatus } from '../utils/enums';
 import { RegisterInput } from './dto/register.input';
 import { LoginInput } from './dto/login.input';
 import { ChangePasswordInput } from './dto/change-password.input';
@@ -43,6 +45,8 @@ interface RefreshPayload {
   sub: string;
   /** uuid de la sesión — permite revocar un dispositivo concreto */
   sid: string;
+  /** uuid de la membresía con la que se abrió la sesión */
+  tid: string;
 }
 
 /** Coste de bcrypt. 12 rondas es el mínimo recomendado hoy. */
@@ -54,6 +58,8 @@ export class AuthService {
     @InjectRepository(User) private readonly userRepo: Repository<User>,
     @InjectRepository(UserSession)
     private readonly sessionRepo: Repository<UserSession>,
+    @InjectRepository(UserTenant)
+    private readonly userTenantRepo: Repository<UserTenant>,
     private readonly jwtService: JwtService,
     private readonly usersService: UsersService,
     @Inject(config.KEY)
@@ -72,7 +78,8 @@ export class AuthService {
     meta: SessionMetadata = {},
   ): Promise<AuthTokens> {
     const user = await this.usersService.create(input);
-    return this.issueTokens(user, meta);
+    const tenant = await this.resolveTenant(user);
+    return this.issueTokens(user, tenant, meta);
   }
 
   /**
@@ -97,13 +104,47 @@ export class AuthService {
       throw new UnauthorizedException('La cuenta no está activa');
     }
 
+    // La sesión se abre sobre una membresía concreta: es lo que determina el
+    // rol y las tiendas visibles durante toda su vida.
+    const tenant = await this.resolveTenant(user, input.tenantUuid);
+
     user.lastLoginAt = new Date();
     await this.userRepo.save(user);
 
-    return this.issueTokens(user, {
+    return this.issueTokens(user, tenant, {
       ...meta,
       deviceName: input.deviceName ?? meta.deviceName,
     });
+  }
+
+  /**
+   * Elige la membresía con la que se abre la sesión.
+   *
+   * Si el cliente indicó una, tiene que ser suya y estar activa. Si no, se usa
+   * la primera activa — lo habitual, ya que quien se registra por su cuenta
+   * tiene exactamente una.
+   */
+  private async resolveTenant(
+    user: User,
+    tenantUuid?: string,
+  ): Promise<UserTenant> {
+    const tenant = await this.userTenantRepo.findOne({
+      where: {
+        userId: user.id,
+        status: UserTenantStatus.ACTIVE,
+        ...(tenantUuid && { uuid: tenantUuid }),
+      },
+      order: { createdAt: 'ASC' },
+    });
+
+    if (!tenant) {
+      throw new ForbiddenException(
+        tenantUuid
+          ? 'No tienes acceso a esta cuenta'
+          : 'El usuario no tiene ninguna cuenta activa',
+      );
+    }
+    return tenant;
   }
 
   // ─── Ciclo de vida de los tokens ────────────────────────────────────────────
@@ -155,7 +196,23 @@ export class AuthService {
       throw new UnauthorizedException('La cuenta no está activa');
     }
 
-    return this.rotateSession(session, user, meta);
+    // La membresía se revalida en cada rotación: si se suspendió mientras la
+    // sesión seguía viva, el token nuevo no debe emitirse.
+    const tenant = await this.userTenantRepo.findOne({
+      where: {
+        uuid: payload.tid,
+        userId: user.id,
+        status: UserTenantStatus.ACTIVE,
+      },
+    });
+    if (!tenant) {
+      await this.revokeSession(session, SessionStatus.REVOKED);
+      throw new UnauthorizedException(
+        'La cuenta asociada a la sesión ya no está activa',
+      );
+    }
+
+    return this.rotateSession(session, user, tenant, meta);
   }
 
   /** Cierra la sesión asociada al refresh token recibido. */
@@ -252,6 +309,7 @@ export class AuthService {
   /** Crea una sesión nueva y emite el par de tokens. */
   private async issueTokens(
     user: User,
+    tenant: UserTenant,
     meta: SessionMetadata,
   ): Promise<AuthTokens> {
     const session = this.sessionRepo.create({
@@ -266,13 +324,14 @@ export class AuthService {
     });
     const saved = await this.sessionRepo.save(session);
 
-    return this.signAndPersist(saved, user);
+    return this.signAndPersist(saved, user, tenant);
   }
 
   /** Renueva los tokens de una sesión existente, sustituyendo el hash guardado. */
   private async rotateSession(
     session: UserSession,
     user: User,
+    tenant: UserTenant,
     meta: SessionMetadata,
   ): Promise<AuthTokens> {
     session.lastUsedAt = new Date();
@@ -280,16 +339,17 @@ export class AuthService {
     if (meta.ipAddress) session.ipAddress = meta.ipAddress;
     if (meta.userAgent) session.userAgent = meta.userAgent;
 
-    return this.signAndPersist(session, user);
+    return this.signAndPersist(session, user, tenant);
   }
 
   /** Firma ambos tokens y guarda el hash del refresh en la sesión. */
   private async signAndPersist(
     session: UserSession,
     user: User,
+    tenant: UserTenant,
   ): Promise<AuthTokens> {
-    const accessToken = this.generateAccessToken(user);
-    const refreshToken = this.generateRefreshToken(user, session.uuid);
+    const accessToken = this.generateAccessToken(user, tenant);
+    const refreshToken = this.generateRefreshToken(user, session.uuid, tenant);
 
     session.refreshTokenHash = await bcrypt.hash(refreshToken, BCRYPT_ROUNDS);
     await this.sessionRepo.save(session);
@@ -304,10 +364,16 @@ export class AuthService {
     };
   }
 
-  /** Access token: payload mínimo, sin datos sensibles ni permisos falsificables. */
-  private generateAccessToken(user: User): string {
+  /**
+   * Access token: usuario, correo y la membresía de la sesión.
+   *
+   * El `tid` no otorga permisos por sí mismo — JwtStrategy vuelve a cargar esa
+   * membresía en cada petición y rechaza la que ya no esté activa. Va en el
+   * token solo para saber cuál de las membresías del usuario está en uso.
+   */
+  private generateAccessToken(user: User, tenant: UserTenant): string {
     return this.jwtService.sign(
-      { sub: user.uuid, email: user.email },
+      { sub: user.uuid, email: user.email, tid: tenant.uuid },
       {
         secret: this.configService.jwt.secret,
         expiresIn: this.configService.jwt.accessExpiration as StringValue,
@@ -315,10 +381,14 @@ export class AuthService {
     );
   }
 
-  /** Refresh token: identifica al usuario y a la sesión concreta. */
-  private generateRefreshToken(user: User, sessionUuid: string): string {
+  /** Refresh token: identifica al usuario, la sesión y su membresía. */
+  private generateRefreshToken(
+    user: User,
+    sessionUuid: string,
+    tenant: UserTenant,
+  ): string {
     return this.jwtService.sign(
-      { sub: user.uuid, sid: sessionUuid },
+      { sub: user.uuid, sid: sessionUuid, tid: tenant.uuid },
       {
         secret: this.configService.jwt.refreshSecret,
         expiresIn: this.configService.jwt.refreshExpiration as StringValue,

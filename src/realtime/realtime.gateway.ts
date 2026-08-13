@@ -14,14 +14,25 @@ import { Inject } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 
 import config from '../config';
-import type {
-  JwtPayload,
-  ValidatedUser,
-} from '../auth/strategies/jwt.strategy';
+import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 
-/** Datos que el gateway adjunta al socket tras autenticar el handshake. */
+/**
+ * Identidad que el gateway adjunta al socket tras validar el handshake.
+ *
+ * Se queda en lo que trae el token y no carga la membresía de la base como
+ * hace JwtStrategy: una conexión de socket vive horas, así que cualquier dato
+ * que se cargara aquí quedaría obsoleto. Las comprobaciones de acceso a una
+ * tienda deben hacerse al emitir, no al conectar.
+ */
+interface SocketUser {
+  uuid: string;
+  email: string;
+  tenantUuid: string;
+}
+
+/** Datos que el gateway adjunta al socket. */
 interface SocketData {
-  user?: ValidatedUser;
+  user?: SocketUser;
 }
 
 /** Socket con el usuario autenticado ya tipado. */
@@ -75,7 +86,11 @@ export class RealtimeGateway
       const payload = this.jwtService.verify<JwtPayload>(token, {
         secret: this.configService.jwt.secret,
       });
-      socket.data.user = { uuid: payload.sub, email: payload.email };
+      socket.data.user = {
+        uuid: payload.sub,
+        email: payload.email,
+        tenantUuid: payload.tid,
+      };
       void socket.join(`user:${payload.sub}`);
       this.logger.debug(`Cliente conectado: ${payload.email}`);
     } catch {

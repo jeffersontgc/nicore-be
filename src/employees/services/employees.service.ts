@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchEmployeesArgs } from '../dto/fetch-employees.args';
 import { Department } from '../entities/department.entity';
 import { Employee } from '../entities/employee.entity';
@@ -21,13 +22,20 @@ export class EmployeesService {
     private readonly positionRepo: Repository<Position>,
   ) {}
 
-  /** Lista paginada de empleados de una tienda, con búsqueda opcional. */
-  async findAll(args: FetchEmployeesArgs) {
-    const { page, take, search, storeUuid, status } = args;
+  /**
+   * Lista paginada de empleados, con búsqueda opcional.
+   *
+   * El `storeUuid` sigue llegando en los argumentos —es como el cliente elige
+   * la tienda que quiere ver— pero quien lo traduce a un id es TenantGuard,
+   * después de verificar que esa tienda sea del usuario. Aquí solo se aplica
+   * el alcance ya resuelto.
+   */
+  async findAll(scope: TenantScope, args: FetchEmployeesArgs) {
+    const { page, take, search, status } = args;
     const skip = (page - 1) * take;
 
     const baseWhere: FindOptionsWhere<Employee> = {
-      store: { uuid: storeUuid },
+      storeId: In(scope.effectiveStoreIds),
       ...(status ? { status } : {}),
     };
 
@@ -58,10 +66,16 @@ export class EmployeesService {
     };
   }
 
-  /** Obtiene un empleado por su UUID público. */
-  async findOne(uuid: string): Promise<Employee> {
+  /**
+   * Obtiene un empleado por su UUID público.
+   *
+   * El alcance entra en el `where` y no en una comprobación posterior: un
+   * empleado de otra tienda responde "no encontrado" en lugar de revelar que
+   * existe pero pertenece a otro negocio.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Employee> {
     const employee = await this.employeeRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { store: true },
     });
     if (!employee) {
@@ -70,18 +84,18 @@ export class EmployeesService {
     return employee;
   }
 
-  /** Lista los departamentos de una tienda. */
-  async findAllDepartments(storeUuid: string): Promise<Department[]> {
+  /** Lista los departamentos del alcance. */
+  async findAllDepartments(scope: TenantScope): Promise<Department[]> {
     return this.departmentRepo.find({
-      where: { store: { uuid: storeUuid } },
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }
 
-  /** Lista los puestos de una tienda. */
-  async findAllPositions(storeUuid: string): Promise<Position[]> {
+  /** Lista los puestos del alcance. */
+  async findAllPositions(scope: TenantScope): Promise<Position[]> {
     return this.positionRepo.find({
-      where: { store: { uuid: storeUuid } },
+      where: { storeId: In(scope.effectiveStoreIds) },
       relations: { department: true },
       order: { name: 'ASC' },
     });

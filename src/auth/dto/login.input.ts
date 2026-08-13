@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
 } from 'class-validator';
 
@@ -22,6 +23,15 @@ export class LoginInput {
   @MaxLength(72)
   @Field(() => String)
   password: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Cuenta con la que abrir la sesión. Solo hace falta si el usuario pertenece a varias; si se omite se usa la primera activa',
+  })
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  tenantUuid?: string;
 
   @ApiPropertyOptional({
     description: 'Nombre del dispositivo, para identificar la sesión',
