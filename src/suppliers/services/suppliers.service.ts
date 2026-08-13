@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { Supplier } from '../entities/supplier.entity';
 import { FetchSuppliersArgs } from '../dto/fetch-suppliers.args';
 
@@ -13,11 +14,14 @@ export class SuppliersService {
   ) {}
 
   /** Lista proveedores paginados con búsqueda y filtros opcionales. */
-  async findAll(args: FetchSuppliersArgs) {
+  async findAll(scope: TenantScope, args: FetchSuppliersArgs) {
     const { page, take, search, status, type } = args;
     const skip = (page - 1) * take;
 
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
     const baseWhere: FindOptionsWhere<Supplier> = {
+      storeId: In(scope.effectiveStoreIds),
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
     };
@@ -50,10 +54,17 @@ export class SuppliersService {
     };
   }
 
-  /** Obtiene un proveedor por su UUID con contactos y direcciones. */
-  async findOne(uuid: string): Promise<Supplier> {
+  /**
+   * Obtiene un proveedor por su UUID con contactos y direcciones.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * proveedor de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible. Contactos y direcciones llegan por relación
+   * al proveedor ya validado, así que quedan acotados con él.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Supplier> {
     const supplier = await this.suppliersRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { contacts: true, addresses: true },
     });
     if (!supplier) {

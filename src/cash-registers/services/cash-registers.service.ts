@@ -1,10 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { CashRegister } from '../entities/cash-register.entity';
 import { FetchCashRegistersArgs } from '../dto/fetch-cash-registers.args';
 
-/** Servicio de consulta de cajas registradoras. */
+/**
+ * Servicio de consulta de cajas registradoras.
+ *
+ * La caja cuelga de una sucursal, pero el aislamiento se aplica por `storeId`:
+ * es la tienda —no la sucursal— la unidad que resuelve y verifica TenantGuard.
+ */
 @Injectable()
 export class CashRegistersService {
   constructor(
@@ -13,11 +19,14 @@ export class CashRegistersService {
   ) {}
 
   /** Lista paginada de cajas registradoras con búsqueda y filtro opcionales. */
-  async findAll(args: FetchCashRegistersArgs) {
+  async findAll(scope: TenantScope, args: FetchCashRegistersArgs) {
     const { page, take, search, isActive } = args;
     const skip = (page - 1) * take;
 
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
     const baseWhere: FindOptionsWhere<CashRegister> = {
+      storeId: In(scope.effectiveStoreIds),
       ...(isActive !== undefined && { isActive }),
     };
 
@@ -47,10 +56,16 @@ export class CashRegistersService {
     };
   }
 
-  /** Obtiene una caja registradora por su UUID público. */
-  async findOne(uuid: string): Promise<CashRegister> {
+  /**
+   * Obtiene una caja registradora por su UUID público.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así una
+   * caja de otra tienda devuelve "no encontrada" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<CashRegister> {
     const cashRegister = await this.cashRegistersRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { store: true, storeBranch: true },
     });
     if (!cashRegister) {

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchExpensesArgs } from '../dto/fetch-expenses.args';
 import { ExpenseCategory } from '../entities/expense-category.entity';
 import { Expense } from '../entities/expense.entity';
@@ -19,13 +20,16 @@ export class ExpensesService {
   ) {}
 
   /** Listado paginado de gastos con búsqueda y filtros opcionales. */
-  async findAll(args: FetchExpensesArgs) {
-    const { page, take, search, status, storeUuid } = args;
+  async findAll(scope: TenantScope, args: FetchExpensesArgs) {
+    const { page, take, search, status } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<Expense> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const baseWhere: FindOptionsWhere<Expense> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
-    if (storeUuid) baseWhere.store = { uuid: storeUuid };
 
     const where = search
       ? [
@@ -53,10 +57,16 @@ export class ExpensesService {
     };
   }
 
-  /** Obtiene un gasto por su uuid con sus relaciones directas. */
-  async findOne(uuid: string): Promise<Expense> {
+  /**
+   * Obtiene un gasto por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * gasto de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Expense> {
     const expense = await this.expenseRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         store: true,
         storeBranch: true,
@@ -72,10 +82,10 @@ export class ExpensesService {
     return expense;
   }
 
-  /** Listado simple de categorías de gasto (filtrable por tienda). */
-  async findAllCategories(storeUuid?: string): Promise<ExpenseCategory[]> {
+  /** Listado simple de categorías de gasto del alcance. */
+  async findAllCategories(scope: TenantScope): Promise<ExpenseCategory[]> {
     return this.expenseCategoryRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }

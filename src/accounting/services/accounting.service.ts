@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchJournalEntriesArgs } from '../dto/fetch-journal-entries.args';
 import { Account } from '../entities/account.entity';
 import { FinancialAccount } from '../entities/financial-account.entity';
@@ -22,13 +23,16 @@ export class AccountingService {
   ) {}
 
   /** Listado paginado de asientos contables con búsqueda y filtros opcionales. */
-  async findAll(args: FetchJournalEntriesArgs) {
-    const { page, take, search, status, storeUuid } = args;
+  async findAll(scope: TenantScope, args: FetchJournalEntriesArgs) {
+    const { page, take, search, status } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<JournalEntry> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const baseWhere: FindOptionsWhere<JournalEntry> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
-    if (storeUuid) baseWhere.store = { uuid: storeUuid };
 
     const where = search
       ? [
@@ -55,10 +59,16 @@ export class AccountingService {
     };
   }
 
-  /** Obtiene un asiento contable por su uuid con sus relaciones directas. */
-  async findOne(uuid: string): Promise<JournalEntry> {
+  /**
+   * Obtiene un asiento contable por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * asiento de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<JournalEntry> {
     const journalEntry = await this.journalEntryRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         store: true,
         accountingPeriod: true,
@@ -72,20 +82,20 @@ export class AccountingService {
     return journalEntry;
   }
 
-  /** Listado simple de cuentas del catálogo contable (filtrable por tienda). */
-  async findAllAccounts(storeUuid?: string): Promise<Account[]> {
+  /** Listado simple de cuentas del catálogo contable del alcance. */
+  async findAllAccounts(scope: TenantScope): Promise<Account[]> {
     return this.accountRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { code: 'ASC' },
     });
   }
 
-  /** Listado simple de cuentas financieras (filtrable por tienda). */
+  /** Listado simple de cuentas financieras del alcance. */
   async findAllFinancialAccounts(
-    storeUuid?: string,
+    scope: TenantScope,
   ): Promise<FinancialAccount[]> {
     return this.financialAccountRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }

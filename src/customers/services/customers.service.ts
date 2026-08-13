@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { Customer } from '../entities/customer.entity';
 import { CustomerAddress } from '../entities/customer-address.entity';
 import { FetchCustomersArgs } from '../dto/fetch-customers.args';
@@ -16,11 +17,14 @@ export class CustomersService {
   ) {}
 
   /** Lista paginada de clientes con búsqueda y filtros opcionales. */
-  async findAll(args: FetchCustomersArgs) {
+  async findAll(scope: TenantScope, args: FetchCustomersArgs) {
     const { page, take, search, status, type } = args;
     const skip = (page - 1) * take;
 
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
     const baseWhere: FindOptionsWhere<Customer> = {
+      storeId: In(scope.effectiveStoreIds),
       ...(status && { status }),
       ...(type && { type }),
     };
@@ -53,10 +57,16 @@ export class CustomersService {
     };
   }
 
-  /** Obtiene un cliente por su UUID público. */
-  async findOne(uuid: string): Promise<Customer> {
+  /**
+   * Obtiene un cliente por su UUID público.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * cliente de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Customer> {
     const customer = await this.customersRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { store: true, priceList: true },
     });
     if (!customer) {
@@ -65,10 +75,19 @@ export class CustomersService {
     return customer;
   }
 
-  /** Lista las direcciones de un cliente identificado por su UUID. */
-  async findAllAddresses(customerUuid: string): Promise<CustomerAddress[]> {
+  /**
+   * Lista las direcciones de un cliente identificado por su UUID.
+   *
+   * Las direcciones no llevan tienda propia: llegan por relación al cliente,
+   * así que basta con acotar la búsqueda del padre. Si el cliente es de otra
+   * tienda, la consulta muere aquí y nunca se leen sus direcciones.
+   */
+  async findAllAddresses(
+    scope: TenantScope,
+    customerUuid: string,
+  ): Promise<CustomerAddress[]> {
     const customer = await this.customersRepo.findOne({
-      where: { uuid: customerUuid },
+      where: { uuid: customerUuid, storeId: In(scope.effectiveStoreIds) },
     });
     if (!customer) {
       throw new NotFoundException(`Cliente ${customerUuid} no encontrado`);

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchPurchaseOrdersArgs } from '../dto/fetch-purchase-orders.args';
 import { FetchPurchasesArgs } from '../dto/fetch-purchases.args';
 import { PurchaseOrder } from '../entities/purchase-order.entity';
@@ -9,6 +10,9 @@ import { Purchase } from '../entities/purchase.entity';
 /**
  * Servicio de compras y órdenes de compra.
  * Solo expone consultas básicas (sin mutaciones por ahora).
+ *
+ * Tanto `purchases` como `purchase_orders` tienen columna `store_id`, así que
+ * el alcance se aplica directamente sobre ella sin pasar por la sucursal.
  */
 @Injectable()
 export class PurchasesService {
@@ -20,11 +24,15 @@ export class PurchasesService {
   ) {}
 
   /** Listado paginado de compras con búsqueda y filtros opcionales. */
-  async findAll(args: FetchPurchasesArgs) {
+  async findAll(scope: TenantScope, args: FetchPurchasesArgs) {
     const { page, take, search, storeBranchUuid, supplierUuid, status } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<Purchase> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const baseWhere: FindOptionsWhere<Purchase> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
     if (storeBranchUuid) baseWhere.storeBranch = { uuid: storeBranchUuid };
     if (supplierUuid) baseWhere.supplier = { uuid: supplierUuid };
@@ -51,10 +59,16 @@ export class PurchasesService {
     };
   }
 
-  /** Obtiene una compra por su uuid con sus relaciones directas. */
-  async findOne(uuid: string): Promise<Purchase> {
+  /**
+   * Obtiene una compra por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así una
+   * compra de otra tienda devuelve "no encontrada" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Purchase> {
     const purchase = await this.purchaseRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { supplier: true, items: true },
     });
     if (!purchase) {
@@ -64,11 +78,15 @@ export class PurchasesService {
   }
 
   /** Listado paginado de órdenes de compra con búsqueda y filtros opcionales. */
-  async findAllOrders(args: FetchPurchaseOrdersArgs) {
+  async findAllOrders(scope: TenantScope, args: FetchPurchaseOrdersArgs) {
     const { page, take, search, storeBranchUuid, supplierUuid, status } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<PurchaseOrder> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const baseWhere: FindOptionsWhere<PurchaseOrder> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
     if (storeBranchUuid) baseWhere.storeBranch = { uuid: storeBranchUuid };
     if (supplierUuid) baseWhere.supplier = { uuid: supplierUuid };
@@ -95,10 +113,14 @@ export class PurchasesService {
     };
   }
 
-  /** Obtiene una orden de compra por su uuid con sus relaciones directas. */
-  async findOneOrder(uuid: string): Promise<PurchaseOrder> {
+  /**
+   * Obtiene una orden de compra por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior.
+   */
+  async findOneOrder(scope: TenantScope, uuid: string): Promise<PurchaseOrder> {
     const purchaseOrder = await this.purchaseOrderRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { supplier: true, items: true },
     });
     if (!purchaseOrder) {

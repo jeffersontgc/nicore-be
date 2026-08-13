@@ -1,37 +1,48 @@
 import { UseGuards } from '@nestjs/common';
 import { Args, Query, Resolver } from '@nestjs/graphql';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
+import { TenantGuard } from '../../common/tenant/tenant.guard';
+import { Tenant } from '../../common/tenant/tenant.decorator';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { Customer } from '../entities/customer.entity';
 import { CustomerAddress } from '../entities/customer-address.entity';
 import { CustomersPaginated } from '../models/customers';
 import { FetchCustomersArgs } from '../dto/fetch-customers.args';
 import { CustomersService } from '../services/customers.service';
 
-/** Resolver de consultas de clientes. */
+/**
+ * Resolver de consultas de clientes.
+ *
+ * Todas las consultas van acotadas por TenantScope: el `storeUuid` que envía
+ * el cliente sirve para filtrar, pero es TenantGuard quien verifica que esa
+ * tienda le pertenezca antes de que la consulta llegue al servicio.
+ */
 @Resolver(() => Customer)
+@UseGuards(GqlAuthGuard, TenantGuard)
 export class CustomersResolver {
   constructor(private readonly customersService: CustomersService) {}
 
   /** Lista paginada de clientes. */
-  @UseGuards(GqlAuthGuard)
   @Query(() => CustomersPaginated, { name: 'customers' })
-  customers(@Args() args: FetchCustomersArgs) {
-    return this.customersService.findAll(args);
+  customers(@Tenant() scope: TenantScope, @Args() args: FetchCustomersArgs) {
+    return this.customersService.findAll(scope, args);
   }
 
   /** Obtiene un cliente por su UUID. */
-  @UseGuards(GqlAuthGuard)
   @Query(() => Customer, { name: 'customer' })
-  customer(@Args('uuid', { type: () => String }) uuid: string) {
-    return this.customersService.findOne(uuid);
+  customer(
+    @Tenant() scope: TenantScope,
+    @Args('uuid', { type: () => String }) uuid: string,
+  ) {
+    return this.customersService.findOne(scope, uuid);
   }
 
   /** Lista las direcciones de un cliente. */
-  @UseGuards(GqlAuthGuard)
   @Query(() => [CustomerAddress], { name: 'customerAddresses' })
   customerAddresses(
+    @Tenant() scope: TenantScope,
     @Args('customerUuid', { type: () => String }) customerUuid: string,
   ) {
-    return this.customersService.findAllAddresses(customerUuid);
+    return this.customersService.findAllAddresses(scope, customerUuid);
   }
 }

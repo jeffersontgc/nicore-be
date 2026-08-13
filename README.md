@@ -15,8 +15,8 @@ Construido con **NestJS 11 + GraphQL (code-first) + TypeORM + PostgreSQL + Redis
 | WebSockets (gateway, autenticación, salas) | ✅ Operativo |
 | Cola de trabajos BullMQ | ⚙️ Configurada, worker en esqueleto |
 | **Lógica de negocio y mutaciones de dominio** | ⛔ Pendiente — siguiente fase |
+| **Aislamiento multi-tenant** (autorización y filtrado por tienda) | ✅ Completo en los 19 módulos |
 | Guard de roles y permisos | ⛔ Pendiente |
-| Filtrado automático por tienda (multi-tenant) | ⛔ Pendiente |
 
 Esta primera fase deja el modelo de datos, la configuración y la autenticación sólidos para construir la lógica encima.
 

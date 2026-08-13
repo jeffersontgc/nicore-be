@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchAppointmentsArgs } from '../dto/fetch-appointments.args';
 import { Appointment } from '../entities/appointment.entity';
 import { Service } from '../entities/service.entity';
@@ -22,13 +23,17 @@ export class AppointmentsService {
   ) {}
 
   /** Listado paginado de citas con búsqueda y filtros opcionales. */
-  async findAll(args: FetchAppointmentsArgs) {
-    const { page, take, search, status, storeUuid, customerUuid } = args;
+  async findAll(scope: TenantScope, args: FetchAppointmentsArgs) {
+    const { page, take, search, status, customerUuid } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<Appointment> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera. El `storeUuid` de
+    // los argumentos ya lo resolvió TenantGuard dentro del alcance.
+    const baseWhere: FindOptionsWhere<Appointment> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
-    if (storeUuid) baseWhere.store = { uuid: storeUuid };
     if (customerUuid) baseWhere.customer = { uuid: customerUuid };
 
     const where = search
@@ -53,10 +58,16 @@ export class AppointmentsService {
     };
   }
 
-  /** Obtiene una cita por su uuid con sus relaciones directas. */
-  async findOne(uuid: string): Promise<Appointment> {
+  /**
+   * Obtiene una cita por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así una
+   * cita de otra tienda devuelve "no encontrada" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Appointment> {
     const appointment = await this.appointmentRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         store: true,
         storeBranch: true,
@@ -72,21 +83,21 @@ export class AppointmentsService {
     return appointment;
   }
 
-  /** Listado simple de servicios agendables (filtrable por tienda). */
-  async findAllServices(storeUuid?: string): Promise<Service[]> {
+  /** Listado simple de servicios agendables del alcance. */
+  async findAllServices(scope: TenantScope): Promise<Service[]> {
     return this.serviceRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       relations: { serviceCategory: true },
       order: { name: 'ASC' },
     });
   }
 
-  /** Listado simple de categorías de servicio (filtrable por tienda). */
+  /** Listado simple de categorías de servicio del alcance. */
   async findAllServiceCategories(
-    storeUuid?: string,
+    scope: TenantScope,
   ): Promise<ServiceCategory[]> {
     return this.serviceCategoryRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }

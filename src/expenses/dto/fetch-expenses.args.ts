@@ -38,7 +38,11 @@ export class FetchExpensesArgs {
   @Field(() => ExpenseStatus, { nullable: true })
   status?: ExpenseStatus;
 
-  /** Filtrar por tienda (uuid). */
+  /**
+   * Tienda concreta a consultar. Si se omite, se consultan todas las de la
+   * membresía. TenantGuard verifica que la tienda pertenezca al usuario antes
+   * de que la consulta se ejecute.
+   */
   @IsOptional()
   @IsUUID()
   @Field(() => String, { nullable: true })

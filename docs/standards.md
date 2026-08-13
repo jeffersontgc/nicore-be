@@ -91,6 +91,49 @@ async findOne(uuid: string): Promise<X> {
 }
 ```
 
+## 4.1 Aislamiento por tienda (obligatorio)
+
+Toda consulta sobre entidades con `store_id` debe ir acotada al alcance de la petición. No es opcional: sin esto, un negocio ve los datos de otro. El detalle está en [multi-tenant.md](./multi-tenant.md).
+
+En el **resolver**, el guard va a nivel de clase y el alcance entra como primer parámetro:
+
+```ts
+@Resolver(() => X)
+@UseGuards(GqlAuthGuard, TenantGuard)
+export class XsResolver {
+  @Query(() => XsPaginated, { name: 'xs' })
+  findAll(@Tenant() scope: TenantScope, @Args() args: FetchXsArgs) {
+    return this.xsService.findAll(scope, args);
+  }
+}
+```
+
+En el **servicio**, el alcance va dentro del `where`, antes que cualquier otro filtro:
+
+```ts
+async findAll(scope: TenantScope, args: FetchXsArgs) {
+  const baseWhere: FindOptionsWhere<X> = { storeId: In(scope.effectiveStoreIds) };
+  if (args.status) baseWhere.status = args.status;
+  // …
+}
+
+async findOne(scope: TenantScope, uuid: string): Promise<X> {
+  const x = await this.xRepo.findOne({
+    where: { uuid, storeId: In(scope.effectiveStoreIds) },
+  });
+  if (!x) throw new NotFoundException(`X ${uuid} no encontrado`);
+  return x;
+}
+```
+
+Reglas:
+
+- El `storeUuid` de los args **se conserva**: es lo que lee `TenantGuard` para verificarlo. Nunca se usa directamente en el `where` del servicio.
+- En `findOne` el alcance va **dentro** del `where`, no en una comprobación posterior: un registro ajeno debe responder "no encontrado", no delatar que existe.
+- Si un argumento solo existe para el esquema y lo consume el guard, se nombra `_storeUuid`.
+- Entidades sin `store_id` que cuelgan de otra (direcciones, contactos, líneas) se acotan validando el padre.
+- Los catálogos globales (`business_types`, `currencies`) no se filtran.
+
 ## 5. Resolvers
 
 - `@Resolver(() => Entidad)`; la entidad ES el tipo GraphQL.

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { FindOptionsWhere, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchCommissionEntriesArgs } from '../dto/fetch-commission-entries.args';
 import { CommissionEntry } from '../entities/commission-entry.entity';
 import { CommissionPlan } from '../entities/commission-plan.entity';
@@ -19,13 +20,16 @@ export class CommissionsService {
   ) {}
 
   /** Listado paginado de asientos de comisión con filtros opcionales. */
-  async findAll(args: FetchCommissionEntriesArgs) {
-    const { page, take, status, storeUuid, employeeUuid } = args;
+  async findAll(scope: TenantScope, args: FetchCommissionEntriesArgs) {
+    const { page, take, status, employeeUuid } = args;
     const skip = (page - 1) * take;
 
-    const where: FindOptionsWhere<CommissionEntry> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const where: FindOptionsWhere<CommissionEntry> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) where.status = status;
-    if (storeUuid) where.store = { uuid: storeUuid };
     if (employeeUuid) where.employee = { uuid: employeeUuid };
 
     const [data, total] = await this.commissionEntryRepo.findAndCount({
@@ -46,10 +50,16 @@ export class CommissionsService {
     };
   }
 
-  /** Obtiene un plan de comisiones por su uuid con sus reglas. */
-  async findOne(uuid: string): Promise<CommissionPlan> {
+  /**
+   * Obtiene un plan de comisiones por su uuid con sus reglas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * plan de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<CommissionPlan> {
     const commissionPlan = await this.commissionPlanRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { store: true, rules: true },
     });
     if (!commissionPlan) {
@@ -58,10 +68,10 @@ export class CommissionsService {
     return commissionPlan;
   }
 
-  /** Listado simple de planes de comisiones (filtrable por tienda). */
-  async findAllPlans(storeUuid?: string): Promise<CommissionPlan[]> {
+  /** Listado simple de planes de comisiones del alcance. */
+  async findAllPlans(scope: TenantScope): Promise<CommissionPlan[]> {
     return this.commissionPlanRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }

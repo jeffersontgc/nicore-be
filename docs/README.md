@@ -7,6 +7,7 @@
 | [database.md](./database.md) | Esquema, migraciones, convenciones de mapeo y modelo multi-tenant |
 | [entity-map.md](./entity-map.md) | Mapa canónico tabla → módulo → clase → archivo (134 entidades) |
 | [auth.md](./auth.md) | Autenticación JWT, sesiones, rotación de tokens, guards y decoradores |
+| [multi-tenant.md](./multi-tenant.md) | Aislamiento por tienda: cómo se autoriza y se acota cada consulta |
 | [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 19 módulos de dominio |
 | [api.md](./api.md) | Referencia de operaciones GraphQL y endpoints REST |
 | [exchange-rates.md](./exchange-rates.md) | Monedas, tasas de cambio con histórico y resolución por fecha |

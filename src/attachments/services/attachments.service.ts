@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchAttachmentsArgs } from '../dto/fetch-attachments.args';
 import { Attachment } from '../entities/attachment.entity';
 
@@ -19,12 +20,17 @@ export class AttachmentsService {
    * Lista adjuntos con paginación estándar, búsqueda por nombre original o
    * título y filtros por estado, visibilidad y referencia polimórfica.
    */
-  async findAll(args: FetchAttachmentsArgs) {
+  async findAll(scope: TenantScope, args: FetchAttachmentsArgs) {
     const { page, take, search, status, visibility, entityType, entityId } =
       args;
     const skip = (page - 1) * take;
 
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera. `store_id` es
+    // nullable, así que los adjuntos sin tienda quedan fuera del listado: no
+    // pertenecen a ningún negocio y no deben verse desde uno concreto.
     const baseWhere: FindOptionsWhere<Attachment> = {
+      storeId: In(scope.effectiveStoreIds),
       ...(status && { status }),
       ...(visibility && { visibility }),
       ...(entityType && { entityType }),
@@ -56,10 +62,16 @@ export class AttachmentsService {
     };
   }
 
-  /** Obtiene un adjunto por su uuid, con sus relaciones directas. */
-  async findOne(uuid: string): Promise<Attachment> {
+  /**
+   * Obtiene un adjunto por su uuid, con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * adjunto de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Attachment> {
     const attachment = await this.attachmentsRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: { store: true, uploader: true },
     });
     if (!attachment) {

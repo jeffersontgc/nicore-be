@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchDeliveriesArgs } from '../dto/fetch-deliveries.args';
 import { Delivery } from '../entities/delivery.entity';
 
@@ -16,13 +17,17 @@ export class DeliveriesService {
   ) {}
 
   /** Listado paginado de entregas con búsqueda y filtros opcionales. */
-  async findAll(args: FetchDeliveriesArgs) {
-    const { page, take, search, status, storeUuid } = args;
+  async findAll(scope: TenantScope, args: FetchDeliveriesArgs) {
+    const { page, take, search, status } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<Delivery> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera. El `storeUuid` de
+    // los argumentos ya lo resolvió TenantGuard dentro del alcance.
+    const baseWhere: FindOptionsWhere<Delivery> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
-    if (storeUuid) baseWhere.store = { uuid: storeUuid };
 
     const where = search
       ? [{ ...baseWhere, deliveryNumber: ILike(`%${search}%`) }]
@@ -46,10 +51,16 @@ export class DeliveriesService {
     };
   }
 
-  /** Obtiene una entrega por su uuid con sus relaciones directas. */
-  async findOne(uuid: string): Promise<Delivery> {
+  /**
+   * Obtiene una entrega por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así una
+   * entrega de otra tienda devuelve "no encontrada" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Delivery> {
     const delivery = await this.deliveryRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         store: true,
         storeBranch: true,

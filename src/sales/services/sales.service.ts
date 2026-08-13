@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchSalesArgs } from '../dto/fetch-sales.args';
 import { FetchSalesOrdersArgs } from '../dto/fetch-sales-orders.args';
 import { FetchSalesQuotesArgs } from '../dto/fetch-sales-quotes.args';
@@ -13,6 +14,10 @@ import { SalesQuote } from '../entities/sales-quote.entity';
  * Servicio de ventas.
  * Solo expone consultas básicas de ventas, órdenes, cotizaciones
  * y métodos de pago (sin mutaciones ni lógica de negocio por ahora).
+ *
+ * Cada consulta recibe un TenantScope ya verificado por TenantGuard y solo
+ * tiene que aplicarlo: el `storeUuid` del cliente ya viene resuelto dentro de
+ * `effectiveStoreIds`, así que el servicio no vuelve a leerlo.
  */
 @Injectable()
 export class SalesService {
@@ -28,13 +33,16 @@ export class SalesService {
   ) {}
 
   /** Listado paginado de ventas con búsqueda y filtros opcionales. */
-  async findAll(args: FetchSalesArgs) {
-    const { page, take, search, status, storeUuid, customerUuid } = args;
+  async findAll(scope: TenantScope, args: FetchSalesArgs) {
+    const { page, take, search, status, customerUuid } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<Sale> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const baseWhere: FindOptionsWhere<Sale> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
-    if (storeUuid) baseWhere.store = { uuid: storeUuid };
     if (customerUuid) baseWhere.customer = { uuid: customerUuid };
 
     const where = search
@@ -62,10 +70,16 @@ export class SalesService {
     };
   }
 
-  /** Obtiene una venta por su uuid con sus relaciones directas. */
-  async findOne(uuid: string): Promise<Sale> {
+  /**
+   * Obtiene una venta por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así una
+   * venta de otra tienda devuelve "no encontrada" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOne(scope: TenantScope, uuid: string): Promise<Sale> {
     const sale = await this.saleRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         customer: true,
         store: true,
@@ -81,13 +95,15 @@ export class SalesService {
   }
 
   /** Listado paginado de órdenes de venta con búsqueda y filtros opcionales. */
-  async findAllOrders(args: FetchSalesOrdersArgs) {
-    const { page, take, search, status, storeUuid, customerUuid } = args;
+  async findAllOrders(scope: TenantScope, args: FetchSalesOrdersArgs) {
+    const { page, take, search, status, customerUuid } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<SalesOrder> = {};
+    // El alcance va primero: los demás filtros acotan dentro de él.
+    const baseWhere: FindOptionsWhere<SalesOrder> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
-    if (storeUuid) baseWhere.store = { uuid: storeUuid };
     if (customerUuid) baseWhere.customer = { uuid: customerUuid };
 
     const where = search
@@ -112,10 +128,15 @@ export class SalesService {
     };
   }
 
-  /** Obtiene una orden de venta por su uuid con sus relaciones directas. */
-  async findOneOrder(uuid: string): Promise<SalesOrder> {
+  /**
+   * Obtiene una orden de venta por su uuid con sus relaciones directas.
+   *
+   * El alcance va dentro del `where` para que una orden de otra tienda
+   * responda "no encontrada" en vez de delatar que existe.
+   */
+  async findOneOrder(scope: TenantScope, uuid: string): Promise<SalesOrder> {
     const order = await this.salesOrderRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         customer: true,
         store: true,
@@ -132,13 +153,15 @@ export class SalesService {
   }
 
   /** Listado paginado de cotizaciones con búsqueda y filtros opcionales. */
-  async findAllQuotes(args: FetchSalesQuotesArgs) {
-    const { page, take, search, status, storeUuid, customerUuid } = args;
+  async findAllQuotes(scope: TenantScope, args: FetchSalesQuotesArgs) {
+    const { page, take, search, status, customerUuid } = args;
     const skip = (page - 1) * take;
 
-    const baseWhere: FindOptionsWhere<SalesQuote> = {};
+    // El alcance va primero: los demás filtros acotan dentro de él.
+    const baseWhere: FindOptionsWhere<SalesQuote> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (status) baseWhere.status = status;
-    if (storeUuid) baseWhere.store = { uuid: storeUuid };
     if (customerUuid) baseWhere.customer = { uuid: customerUuid };
 
     const where = search
@@ -163,10 +186,15 @@ export class SalesService {
     };
   }
 
-  /** Obtiene una cotización por su uuid con sus relaciones directas. */
-  async findOneQuote(uuid: string): Promise<SalesQuote> {
+  /**
+   * Obtiene una cotización por su uuid con sus relaciones directas.
+   *
+   * El alcance va dentro del `where` para que una cotización de otra tienda
+   * responda "no encontrada" en vez de delatar que existe.
+   */
+  async findOneQuote(scope: TenantScope, uuid: string): Promise<SalesQuote> {
     const quote = await this.salesQuoteRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         customer: true,
         store: true,
@@ -181,10 +209,10 @@ export class SalesService {
     return quote;
   }
 
-  /** Listado simple de métodos de pago (filtrable por tienda). */
-  async findAllPaymentMethods(storeUuid?: string): Promise<PaymentMethod[]> {
+  /** Listado simple de métodos de pago del alcance. */
+  async findAllPaymentMethods(scope: TenantScope): Promise<PaymentMethod[]> {
     return this.paymentMethodRepo.find({
-      where: storeUuid ? { store: { uuid: storeUuid } } : {},
+      where: { storeId: In(scope.effectiveStoreIds) },
       order: { name: 'ASC' },
     });
   }

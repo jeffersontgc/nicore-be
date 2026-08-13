@@ -1,5 +1,12 @@
 import { ArgsType, Field, Int } from '@nestjs/graphql';
-import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Min,
+} from 'class-validator';
 import { AttachmentStatus, AttachmentVisibility } from '../../utils/enums';
 
 /**
@@ -24,6 +31,12 @@ export class FetchAttachmentsArgs {
   @IsString()
   @Field(() => String, { nullable: true })
   search?: string;
+
+  /** Filtrar por tienda (uuid). Lo verifica TenantGuard antes de la consulta. */
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  storeUuid?: string;
 
   /** Filtro por estado del adjunto. */
   @IsOptional()

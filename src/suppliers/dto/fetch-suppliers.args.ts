@@ -1,5 +1,12 @@
 import { ArgsType, Field, Int } from '@nestjs/graphql';
-import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Min,
+} from 'class-validator';
 import { SupplierStatus, SupplierType } from '../../utils/enums';
 
 /** Argumentos de paginación y filtrado para la consulta de proveedores. */
@@ -22,6 +29,16 @@ export class FetchSuppliersArgs {
   @IsString()
   @Field(() => String, { nullable: true })
   search?: string;
+
+  /**
+   * Tienda concreta a consultar. Si se omite, se consultan todas las de la
+   * membresía. TenantGuard verifica que la tienda pertenezca al usuario antes
+   * de que la consulta se ejecute.
+   */
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  storeUuid?: string;
 
   /** Filtro por estado del proveedor. */
   @IsOptional()

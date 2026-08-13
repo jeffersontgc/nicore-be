@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { FindOptionsWhere, In, Repository } from 'typeorm';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchInventoryBalancesArgs } from '../dto/fetch-inventory-balances.args';
 import { FetchInventoryMovementsArgs } from '../dto/fetch-inventory-movements.args';
 import { InventoryAdjustment } from '../entities/inventory-adjustment.entity';
@@ -12,6 +13,10 @@ import { StockTransfer } from '../entities/stock-transfer.entity';
 /**
  * Servicio de inventario.
  * Solo expone consultas básicas (sin mutaciones por ahora).
+ *
+ * Las cinco entidades del módulo (saldos, movimientos, ajustes, traslados y
+ * conteos) llevan su propia columna `store_id`, así que el alcance se aplica
+ * directamente sobre ella sin pasar por la sucursal.
  */
 @Injectable()
 export class InventoryService {
@@ -29,11 +34,15 @@ export class InventoryService {
   ) {}
 
   /** Listado paginado de saldos de inventario con filtros opcionales. */
-  async findAllBalances(args: FetchInventoryBalancesArgs) {
+  async findAllBalances(scope: TenantScope, args: FetchInventoryBalancesArgs) {
     const { page, take, productVariantUuid, storeBranchUuid } = args;
     const skip = (page - 1) * take;
 
-    const where: FindOptionsWhere<InventoryBalance> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const where: FindOptionsWhere<InventoryBalance> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (productVariantUuid) where.productVariant = { uuid: productVariantUuid };
     if (storeBranchUuid) where.storeBranch = { uuid: storeBranchUuid };
 
@@ -56,11 +65,18 @@ export class InventoryService {
   }
 
   /** Listado paginado de movimientos de inventario con filtros opcionales. */
-  async findAllMovements(args: FetchInventoryMovementsArgs) {
+  async findAllMovements(
+    scope: TenantScope,
+    args: FetchInventoryMovementsArgs,
+  ) {
     const { page, take, productVariantUuid, storeBranchUuid } = args;
     const skip = (page - 1) * take;
 
-    const where: FindOptionsWhere<InventoryMovement> = {};
+    // El alcance va primero y no es negociable: cualquier filtro posterior
+    // acota dentro de las tiendas del usuario, nunca fuera.
+    const where: FindOptionsWhere<InventoryMovement> = {
+      storeId: In(scope.effectiveStoreIds),
+    };
     if (productVariantUuid) where.productVariant = { uuid: productVariantUuid };
     if (storeBranchUuid) where.storeBranch = { uuid: storeBranchUuid };
 
@@ -82,10 +98,19 @@ export class InventoryService {
     };
   }
 
-  /** Obtiene un ajuste de inventario por su uuid con sus relaciones directas. */
-  async findOneAdjustment(uuid: string): Promise<InventoryAdjustment> {
+  /**
+   * Obtiene un ajuste de inventario por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior: así un
+   * ajuste de otra tienda devuelve "no encontrado" en lugar de revelar que
+   * existe pero no es accesible.
+   */
+  async findOneAdjustment(
+    scope: TenantScope,
+    uuid: string,
+  ): Promise<InventoryAdjustment> {
     const adjustment = await this.adjustmentRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         store: true,
         storeBranch: true,
@@ -100,10 +125,17 @@ export class InventoryService {
     return adjustment;
   }
 
-  /** Obtiene un traslado de stock por su uuid con sus relaciones directas. */
-  async findOneStockTransfer(uuid: string): Promise<StockTransfer> {
+  /**
+   * Obtiene un traslado de stock por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior.
+   */
+  async findOneStockTransfer(
+    scope: TenantScope,
+    uuid: string,
+  ): Promise<StockTransfer> {
     const transfer = await this.stockTransferRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         store: true,
         sourceBranch: true,
@@ -120,10 +152,17 @@ export class InventoryService {
     return transfer;
   }
 
-  /** Obtiene un conteo de inventario por su uuid con sus relaciones directas. */
-  async findOneCount(uuid: string): Promise<InventoryCount> {
+  /**
+   * Obtiene un conteo de inventario por su uuid con sus relaciones directas.
+   *
+   * El alcance entra en el `where`, no en una comprobación posterior.
+   */
+  async findOneCount(
+    scope: TenantScope,
+    uuid: string,
+  ): Promise<InventoryCount> {
     const count = await this.countRepo.findOne({
-      where: { uuid },
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
       relations: {
         store: true,
         storeBranch: true,
