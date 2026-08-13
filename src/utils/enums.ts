@@ -534,6 +534,37 @@ export enum ExchangeRateSource {
   API = 'API',
 }
 
+/**
+ * Estado de la suscripción de una tienda.
+ *
+ * `OVERDUE` es informativo: el cargo venció pero la tienda sigue operando y
+ * aparece en la lista de mora. Solo `SUSPENDED` bloquea, y lo pone a mano el
+ * superadministrador — suspender automáticamente rompe relaciones comerciales.
+ */
+export enum SubscriptionStatus {
+  TRIAL = 'TRIAL',
+  ACTIVE = 'ACTIVE',
+  OVERDUE = 'OVERDUE',
+  SUSPENDED = 'SUSPENDED',
+  CANCELLED = 'CANCELLED',
+}
+
+/** Estado de cobro de un cargo de plataforma. */
+export enum ChargeStatus {
+  PENDING = 'PENDING',
+  PARTIAL = 'PARTIAL',
+  PAID = 'PAID',
+  OVERDUE = 'OVERDUE',
+  CANCELLED = 'CANCELLED',
+}
+
+/** Forma en que se cobró un cargo. El cobro es presencial: no hay pasarela. */
+export enum PlatformPaymentMethod {
+  CASH = 'CASH',
+  TRANSFER = 'TRANSFER',
+  CHECK = 'CHECK',
+}
+
 // ─── Registro de enums para GraphQL (code-first) ────────────────────────────
 
 registerEnumType(UserStatus, { name: 'UserStatus' });
@@ -617,3 +648,6 @@ registerEnumType(DeliveryStatus, { name: 'DeliveryStatus' });
 registerEnumType(DeliveryType, { name: 'DeliveryType' });
 registerEnumType(DeliveryPaymentStatus, { name: 'DeliveryPaymentStatus' });
 registerEnumType(ExchangeRateSource, { name: 'ExchangeRateSource' });
+registerEnumType(SubscriptionStatus, { name: 'SubscriptionStatus' });
+registerEnumType(ChargeStatus, { name: 'ChargeStatus' });
+registerEnumType(PlatformPaymentMethod, { name: 'PlatformPaymentMethod' });

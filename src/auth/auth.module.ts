@@ -13,6 +13,7 @@ import { AuthService } from './auth.service';
 import { AuthResolver } from './auth.resolver';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { SuspensionService } from './suspension.service';
 import { UsersModule } from '../users/users.module';
 
 @Module({
@@ -33,7 +34,7 @@ import { UsersModule } from '../users/users.module';
     UsersModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, AuthResolver, JwtStrategy],
-  exports: [AuthService, JwtModule, PassportModule],
+  providers: [AuthService, AuthResolver, JwtStrategy, SuspensionService],
+  exports: [AuthService, SuspensionService, JwtModule, PassportModule],
 })
 export class AuthModule {}

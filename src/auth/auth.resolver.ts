@@ -10,6 +10,9 @@ import { ChangePasswordInput } from './dto/change-password.input';
 import { AuthResponse } from './models/auth-response.model';
 import { AccessTokenResponse } from './models/access-token.model';
 import { GqlAuthGuard } from './guards/gql-auth.guard';
+import { SuspensionService } from './suspension.service';
+import { SuspensionDetailModel } from './models/suspension.model';
+import { AllowSuspended } from './decorators/allow-suspended.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import type { ValidatedUser } from './strategies/jwt.strategy';
 import {
@@ -28,7 +31,10 @@ interface GqlContext {
 
 @Resolver()
 export class AuthResolver {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly suspensionService: SuspensionService,
+  ) {}
 
   // ─── Registro e inicio de sesión ────────────────────────────────────────────
 
@@ -104,6 +110,22 @@ export class AuthResolver {
   @UseGuards(GqlAuthGuard)
   mySessions(@CurrentUser() user: ValidatedUser): Promise<UserSession[]> {
     return this.authService.findActiveSessions(user.uuid);
+  }
+
+  // ─── Cuenta suspendida ──────────────────────────────────────────────────────
+
+  /**
+   * Detalle de la suspensión. Es de las pocas consultas accesibles con una
+   * sesión restringida: sin ella el dueño vería un bloqueo sin explicación ni
+   * forma de regularizar.
+   */
+  @Query(() => SuspensionDetailModel, { name: 'mySuspension', nullable: true })
+  @UseGuards(GqlAuthGuard)
+  @AllowSuspended()
+  mySuspension(
+    @CurrentUser() user: ValidatedUser,
+  ): Promise<SuspensionDetailModel | null> {
+    return this.suspensionService.findSuspensionDetail(user.tenant.id);
   }
 
   @Mutation(() => SuccessResponse)

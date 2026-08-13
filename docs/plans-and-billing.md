@@ -2,7 +2,11 @@
 
 Diseño del modelo comercial de Nicore: qué ve cada tienda, cuánto puede crecer, si puede operar hoy y cómo se controla el cobro presencial.
 
-> **Estado: diseño acordado, sin implementar.** Este documento define el modelo; las tablas y la lógica todavía no existen en el código.
+> **Estado: implementado.** Las diez tablas existen (migración `1755200000000-CreatePlansAndBilling`), con los catálogos sembrados: 18 módulos, 3 planes con sus techos y límites, y 7 tipos de negocio con su stack.
+>
+> Funcionando y verificado: resolución en cascada de módulos y límites (`subscriptions`), cobranza con pagos parciales y reactivación automática (`billing`), y el bloqueo por suspensión en el login.
+>
+> Pendiente: la generación automática del cargo de cada período y las mutaciones de administración (asignar plan, ajustar módulos y límites, suspender). Hoy eso se hace por base de datos.
 
 ## 1. El principio: tres capas independientes
 
@@ -179,9 +183,17 @@ Son sugerencias, no restricciones: el superadministrador puede encender o apagar
 
 ## 8. Cómo accede el superadministrador
 
-`role_scope = SYSTEM` ya existe. El acceso debe ir por **rutas de administración separadas**, no por una excepción dentro del guard de tienda.
+Por **rutas de administración separadas**, protegidas con `PlatformAdminGuard`, que exige un rol de alcance `SYSTEM`. No por una excepción dentro del guard de tienda: un `if (esSuperadmin) return todo` dentro del aislamiento multi-tenant es justo la condición que un día falla abierta y expone todos los negocios a la vez.
 
-Un `if (esSuperadmin) return todo` dentro del aislamiento multi-tenant es justo la condición que un día falla abierta y expone todos los negocios a la vez. Las consultas de plataforma deben saber desde el principio que operan a ese nivel, con su propio guard.
+El resolver de `billing` lleva `@UseGuards(GqlAuthGuard, PlatformAdminGuard)`. Un usuario con rol `STORE` que intente consultar la cartera recibe *"Esta operación es exclusiva del personal de plataforma"*.
+
+## 8.1 Cómo se aplica el bloqueo
+
+`SuspensionService.check()` se ejecuta en el login y en cada rotación de tokens —así, una tienda suspendida (o que acaba de pagar) lo nota sin volver a iniciar sesión.
+
+Si la sesión queda restringida, el access token lleva `rst: true` y **`GqlAuthGuard` rechaza todo por defecto**, salvo los handlers marcados con `@AllowSuspended()`. La lista de excepciones es corta y explícita, de modo que un resolver nuevo queda bloqueado sin que nadie tenga que acordarse: si la restricción dependiera de marcar lo prohibido, el primer olvido dejaría operar a un cliente suspendido.
+
+Hoy la única excepción es `mySuspension`, que devuelve el motivo, el saldo, el vencimiento más antiguo y el contacto del cobrador.
 
 ## 9. Frontera con `store_settings`
 

@@ -16,7 +16,7 @@ Construido con **NestJS 11 + GraphQL (code-first) + TypeORM + PostgreSQL + Redis
 | Cola de trabajos BullMQ | ⚙️ Configurada, worker en esqueleto |
 | **Lógica de negocio y mutaciones de dominio** | ⛔ Pendiente — siguiente fase |
 | **Aislamiento multi-tenant** (autorización y filtrado por tienda) | ✅ Completo en los 19 módulos |
-| Planes, suscripciones y cobranza | 📐 Diseñado ([docs](./docs/plans-and-billing.md)), sin implementar |
+| **Planes, suscripciones y cobranza** | ✅ Implementado ([docs](./docs/plans-and-billing.md)) |
 | Guard de roles y permisos | ⛔ Pendiente |
 
 Esta primera fase deja el modelo de datos, la configuración y la autenticación sólidos para construir la lógica encima.
@@ -66,7 +66,7 @@ Cada módulo de dominio tiene la misma forma:
 └── services/     <modulo>.service.ts
 ```
 
-Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `appointments` · `accounting` · `expenses` · `commissions` · `notifications` · `audit` · `attachments` · `exchange-rates`
+Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `appointments` · `accounting` · `expenses` · `commissions` · `notifications` · `audit` · `attachments` · `exchange-rates` · `subscriptions` · `billing`
 
 ## Documentación
 
@@ -78,6 +78,8 @@ Módulos: `users` · `roles` · `stores` · `employees` · `products` · `custom
 | [docs/entity-map.md](./docs/entity-map.md) | Mapa tabla → módulo → clase → archivo |
 | [docs/auth.md](./docs/auth.md) | Autenticación, sesiones, guards y decoradores |
 | [docs/exchange-rates.md](./docs/exchange-rates.md) | Monedas y tasas de cambio con histórico |
+| [docs/multi-tenant.md](./docs/multi-tenant.md) | Aislamiento por tienda |
+| [docs/plans-and-billing.md](./docs/plans-and-billing.md) | Planes, módulos por tipo de negocio y cobranza |
 | [docs/modules.md](./docs/modules.md) | Qué contiene y expone cada módulo |
 | [docs/api.md](./docs/api.md) | Referencia GraphQL y REST |
 | [docs/realtime.md](./docs/realtime.md) | WebSockets: handshake, salas y eventos |

@@ -7,7 +7,7 @@ import { Repository } from 'typeorm';
 
 import config from '../../config';
 import { UserTenant } from '../../users/entities/user-tenant.entity';
-import { UserStatus, UserTenantStatus } from '../../utils/enums';
+import { UserStatus, UserTenantStatus, RoleScope } from '../../utils/enums';
 
 /** Payload firmado dentro del access token. */
 export interface JwtPayload {
@@ -16,6 +16,11 @@ export interface JwtPayload {
   email: string;
   /** uuid de la membresía (`users_tenants`) con la que opera la sesión */
   tid: string;
+  /**
+   * Sesión en modo restringido: la tienda está suspendida y este token solo
+   * alcanza la pantalla de suspensión y la exportación del histórico.
+   */
+  rst?: boolean;
   iat?: number;
   exp?: number;
 }
@@ -27,6 +32,8 @@ export interface ValidatedTenant {
   isOwner: boolean;
   roleCode: string;
   roleName: string;
+  /** `SYSTEM` para el personal de plataforma; `STORE` para el resto. */
+  roleScope: RoleScope;
 }
 
 /** Usuario validado que viaja en `req.user` tras pasar el guard. */
@@ -35,6 +42,8 @@ export interface ValidatedUser {
   uuid: string;
   email: string;
   tenant: ValidatedTenant;
+  /** true si la sesión es de una tienda suspendida (acceso restringido). */
+  isRestricted: boolean;
 }
 
 @Injectable()
@@ -83,12 +92,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       id: tenant.user.id,
       uuid: tenant.user.uuid,
       email: tenant.user.email,
+      isRestricted: payload.rst === true,
       tenant: {
         id: tenant.id,
         uuid: tenant.uuid,
         isOwner: tenant.isOwner,
         roleCode: tenant.role.code,
         roleName: tenant.role.name,
+        roleScope: tenant.role.scope,
       },
     };
   }

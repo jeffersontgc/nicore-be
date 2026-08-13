@@ -46,6 +46,8 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { AuditModule } from './audit/audit.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
+import { BillingModule } from './billing/billing.module';
 
 @Module({
   imports: [
@@ -158,6 +160,10 @@ import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
     AuditModule,
     AttachmentsModule,
     ExchangeRatesModule,
+
+    // Comercial: planes, suscripciones y cobranza de plataforma
+    SubscriptionsModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

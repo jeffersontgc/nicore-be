@@ -18,6 +18,7 @@ import { User } from '../users/entities/user.entity';
 import { UserSession } from '../users/entities/user-session.entity';
 import { UserTenant } from '../users/entities/user-tenant.entity';
 import { UsersService } from '../users/services/users.service';
+import { SuspensionService } from './suspension.service';
 import { UserStatus, SessionStatus, UserTenantStatus } from '../utils/enums';
 import { RegisterInput } from './dto/register.input';
 import { LoginInput } from './dto/login.input';
@@ -62,6 +63,7 @@ export class AuthService {
     private readonly userTenantRepo: Repository<UserTenant>,
     private readonly jwtService: JwtService,
     private readonly usersService: UsersService,
+    private readonly suspensionService: SuspensionService,
     @Inject(config.KEY)
     private readonly configService: ConfigType<typeof config>,
   ) {}
@@ -108,13 +110,22 @@ export class AuthService {
     // rol y las tiendas visibles durante toda su vida.
     const tenant = await this.resolveTenant(user, input.tenantUuid);
 
+    // Si la tienda está suspendida, esto rechaza al empleado y marca la sesión
+    // del dueño como restringida.
+    const suspension = await this.suspensionService.check(
+      tenant.id,
+      tenant.isOwner,
+    );
+
     user.lastLoginAt = new Date();
     await this.userRepo.save(user);
 
-    return this.issueTokens(user, tenant, {
-      ...meta,
-      deviceName: input.deviceName ?? meta.deviceName,
-    });
+    return this.issueTokens(
+      user,
+      tenant,
+      { ...meta, deviceName: input.deviceName ?? meta.deviceName },
+      suspension.isRestricted,
+    );
   }
 
   /**
@@ -311,6 +322,7 @@ export class AuthService {
     user: User,
     tenant: UserTenant,
     meta: SessionMetadata,
+    isRestricted = false,
   ): Promise<AuthTokens> {
     const session = this.sessionRepo.create({
       uuid: uuidv4(),
@@ -324,7 +336,7 @@ export class AuthService {
     });
     const saved = await this.sessionRepo.save(session);
 
-    return this.signAndPersist(saved, user, tenant);
+    return this.signAndPersist(saved, user, tenant, isRestricted);
   }
 
   /** Renueva los tokens de una sesión existente, sustituyendo el hash guardado. */
@@ -339,7 +351,15 @@ export class AuthService {
     if (meta.ipAddress) session.ipAddress = meta.ipAddress;
     if (meta.userAgent) session.userAgent = meta.userAgent;
 
-    return this.signAndPersist(session, user, tenant);
+    // La suspensión se reevalúa en cada rotación: una tienda que se suspendió
+    // (o que pagó) durante la vida de la sesión debe notarlo sin volver a
+    // iniciar sesión.
+    const suspension = await this.suspensionService.check(
+      tenant.id,
+      tenant.isOwner,
+    );
+
+    return this.signAndPersist(session, user, tenant, suspension.isRestricted);
   }
 
   /** Firma ambos tokens y guarda el hash del refresh en la sesión. */
@@ -347,8 +367,9 @@ export class AuthService {
     session: UserSession,
     user: User,
     tenant: UserTenant,
+    isRestricted: boolean,
   ): Promise<AuthTokens> {
-    const accessToken = this.generateAccessToken(user, tenant);
+    const accessToken = this.generateAccessToken(user, tenant, isRestricted);
     const refreshToken = this.generateRefreshToken(user, session.uuid, tenant);
 
     session.refreshTokenHash = await bcrypt.hash(refreshToken, BCRYPT_ROUNDS);
@@ -371,9 +392,18 @@ export class AuthService {
    * membresía en cada petición y rechaza la que ya no esté activa. Va en el
    * token solo para saber cuál de las membresías del usuario está en uso.
    */
-  private generateAccessToken(user: User, tenant: UserTenant): string {
+  private generateAccessToken(
+    user: User,
+    tenant: UserTenant,
+    isRestricted: boolean,
+  ): string {
     return this.jwtService.sign(
-      { sub: user.uuid, email: user.email, tid: tenant.uuid },
+      {
+        sub: user.uuid,
+        email: user.email,
+        tid: tenant.uuid,
+        ...(isRestricted && { rst: true }),
+      },
       {
         secret: this.configService.jwt.secret,
         expiresIn: this.configService.jwt.accessExpiration as StringValue,
