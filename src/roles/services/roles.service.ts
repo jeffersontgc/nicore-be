@@ -1,21 +1,22 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, EntityManager } from 'typeorm';
-import { v4 as uuidv4 } from 'uuid';
 import { Role } from '../entities/role.entity';
 import { Permission } from '../entities/permission.entity';
 import { RoleScope } from '../../utils/enums';
 
 /**
- * Rol que recibe quien se registra por su cuenta: es dueño de su propio tenant.
- * Los usuarios invitados a una tienda existente reciben el rol de la invitación.
+ * Los tres roles del sistema, sembrados por migración.
+ *
+ *   SYSTEM · plataforma — superadministrador de Nicore.
+ *   OWNER  · tienda     — dueño del negocio.
+ *   SELLER · tienda     — vendedor que opera el punto de venta.
  */
-export const OWNER_ROLE = {
-  code: 'OWNER',
-  name: 'Propietario',
-  description: 'Dueño de la cuenta, con acceso total a sus tiendas',
-  scope: RoleScope.STORE,
-};
+export const ROLE = {
+  SYSTEM: 'SYSTEM',
+  OWNER: 'OWNER',
+  SELLER: 'SELLER',
+} as const;
 
 @Injectable()
 export class RolesService {
@@ -54,29 +55,23 @@ export class RolesService {
   }
 
   /**
-   * Devuelve el rol de propietario, creándolo la primera vez.
-   * Evita que el registro de usuarios dependa de haber ejecutado un seed.
-   * Recibe el `EntityManager` para participar en la transacción del llamador.
+   * Busca un rol de tienda dentro de la transacción del llamador.
+   *
+   * Antes creaba el rol si no existía; ahora los tres vienen sembrados por
+   * migración. Si falta, es que la base no está migrada, y fallar es mejor que
+   * inventar un rol sin permisos que nadie revisó.
    */
-  async resolveOwnerRole(manager: EntityManager): Promise<Role> {
-    const roleRepo = manager.getRepository(Role);
+  async findStoreRole(manager: EntityManager, code: string): Promise<Role> {
+    const role = await manager
+      .getRepository(Role)
+      .findOne({ where: { code, scope: RoleScope.STORE } });
 
-    const existing = await roleRepo.findOne({
-      where: { code: OWNER_ROLE.code, scope: OWNER_ROLE.scope },
-    });
-    if (existing) return existing;
-
-    return roleRepo.save(
-      roleRepo.create({
-        uuid: uuidv4(),
-        name: OWNER_ROLE.name,
-        code: OWNER_ROLE.code,
-        description: OWNER_ROLE.description,
-        scope: OWNER_ROLE.scope,
-        isSystem: true,
-        isActive: true,
-      }),
-    );
+    if (!role) {
+      throw new NotFoundException(
+        `Rol ${code} no encontrado. ¿Se ejecutaron las migraciones?`,
+      );
+    }
+    return role;
   }
 
   /** Lista todos los permisos del sistema. */

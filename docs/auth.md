@@ -123,6 +123,46 @@ findOne(
 
 No hay guard global: la protección es explícita por método, para que quede visible en el código qué es público y qué no.
 
+## Roles
+
+Tres, sembrados por migración (`1755300000000-SeedRoles`) y marcados `is_system` para que no se puedan modificar desde la aplicación:
+
+| Código | Alcance | Quién es |
+|---|---|---|
+| `SYSTEM` | `SYSTEM` | Personal de Nicore: administra tiendas, planes y cobranza |
+| `OWNER` | `STORE` | Dueño del negocio, acceso completo a sus tiendas |
+| `SELLER` | `STORE` | Vendedor: opera el punto de venta |
+
+Se siembran en migración y no se crean sobre la marcha: un rol que aparece la primera vez que alguien se registra es un rol que nadie revisó, y de él colgarán permisos.
+
+Quien se registra por su cuenta recibe `OWNER` con `is_owner = true`. Los vendedores los da de alta el dueño.
+
+### Guards por rol
+
+| Guard | Exige |
+|---|---|
+| `GqlAuthGuard` | Sesión válida, y corta las sesiones restringidas por suspensión |
+| `TenantGuard` | Que la tienda pedida sea de su membresía |
+| `StoreOwnerGuard` | `is_owner = true` — un vendedor no crea otros vendedores |
+| `PlatformAdminGuard` | Rol de alcance `SYSTEM` — cartera, mora y cobros |
+
+## Alta de vendedores
+
+`createSeller` crea **cinco cosas en una transacción**:
+
+```
+users              la cuenta de acceso
+users_tenants      su membresía con rol SELLER (is_owner = false)
+users_tenants_stores  acotado a la tienda donde trabaja, no a todas las del dueño
+employees          su ficha de empleado
+employee_users     el puente entre la cuenta y la ficha
+employee_branches  su sucursal, si se indicó
+```
+
+La ficha de empleado **no es opcional**, y este es el motivo: `sale_sellers`, `commission_entries` y `employee_commission_plans` apuntan a `Employee`, no a `User`. Un vendedor creado solo como usuario podría entrar y vender, pero no podría figurar como vendedor de la venta ni cobrar comisión — un fallo que solo aparecería al cerrar la primera venta.
+
+Solo se pide lo imprescindible: nombre, correo, contraseña y tienda. El resto de la ficha —contrato, salario, horario, documentos— se completa después desde el módulo de empleados, o nunca: obligar a rellenar una nómina para dar de alta a un cajero sobra en un negocio de tres personas.
+
 ## Modelo de permisos
 
 El esquema incluye `roles`, `permissions`, `role_permissions` y `users_tenants`, con roles de alcance `SYSTEM` o `STORE`. Las entidades y las consultas de lectura están definidas en `src/roles/`, pero **la evaluación de permisos (guard de roles/permisos) todavía no está implementada** — es el siguiente paso natural sobre esta base.

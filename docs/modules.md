@@ -11,14 +11,17 @@ Autenticación completa con JWT, sesiones persistidas y rotación de refresh tok
 
 ### `users`
 Entidades: `User`, `UserSession`, `UserInvitation`, `UserTenant`, `UserTenantStore`, `UserTenantBranch`.
-Queries: `me`, `myTenants`, `users` (paginado), `user`. Mutación: `updateMyProfile`.
+Queries: `me`, `myTenants`, `users` (paginado), `user`. Mutaciones: `updateMyProfile`, `createSeller`.
+
+`createSeller` da de alta un vendedor con su ficha de empleado en una sola transacción — sin `Employee` no podría figurar en `sale_sellers` ni cobrar comisiones. Solo el dueño puede invocarla. Ver [auth.md](./auth.md#alta-de-vendedores).
 
 `UsersService.create()` es el único punto de creación de usuarios: crea la fila en `users` **y su membresía en `users_tenants`** dentro de una transacción. `AuthService.register()` lo invoca; ver [auth.md](./auth.md#registro-usuario--membresía).
 
 ### `roles`
 Entidades: `Role`, `Permission`, `RolePermission`.
 Queries: `roles`, `role` (con sus permisos), `permissions`.
-`RolesService` expone además `findByCode()` y `resolveOwnerRole()`, usados al crear la membresía de un usuario nuevo.
+
+Tres roles sembrados por migración: `SYSTEM` (plataforma), `OWNER` y `SELLER` (tienda). Detalle en [auth.md](./auth.md#roles).
 
 ## Organización
 

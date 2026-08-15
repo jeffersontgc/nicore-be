@@ -9,6 +9,11 @@ import { FetchUsersArgs } from '../dto/fetch-users.args';
 import { UpdateMyProfileInput } from '../dto/update-my-profile.input';
 import { SuccessResponse } from '../../utils/models/success';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
+import { StoreOwnerGuard } from '../../auth/guards/store-owner.guard';
+import { TenantGuard } from '../../common/tenant/tenant.guard';
+import { Tenant } from '../../common/tenant/tenant.decorator';
+import { TenantScope } from '../../common/tenant/tenant-scope';
+import { CreateSellerInput } from '../dto/create-seller.input';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
 
@@ -38,6 +43,24 @@ export class UsersResolver {
     @Args('input') input: UpdateMyProfileInput,
   ) {
     return this.usersService.updateMyProfile(user.uuid, input);
+  }
+
+  // ─── Personal de la tienda ──────────────────────────────────────────────────
+
+  /**
+   * Da de alta un vendedor con su ficha de empleado.
+   *
+   * Solo el dueño: un vendedor no debe poder crear otros vendedores.
+   * TenantGuard verifica además que el `storeUuid` del input sea suyo.
+   */
+  @Mutation(() => SuccessResponse)
+  @UseGuards(GqlAuthGuard, TenantGuard, StoreOwnerGuard)
+  createSeller(
+    @CurrentUser() user: ValidatedUser,
+    @Tenant() scope: TenantScope,
+    @Args('input') input: CreateSellerInput,
+  ): Promise<SuccessResponse> {
+    return this.usersService.createSeller(input, scope, user.id);
   }
 
   // ─── Administración de usuarios ─────────────────────────────────────────────
