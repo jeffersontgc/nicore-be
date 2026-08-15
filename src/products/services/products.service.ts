@@ -6,6 +6,8 @@ import { FetchProductsArgs } from '../dto/fetch-products.args';
 import { Brand } from '../entities/brand.entity';
 import { Category } from '../entities/category.entity';
 import { PriceList } from '../entities/price-list.entity';
+import { ProductBarcode } from '../entities/product-barcode.entity';
+import { ProductVariant } from '../entities/product-variant.entity';
 import { Product } from '../entities/product.entity';
 import { Tax } from '../entities/tax.entity';
 import { Unit } from '../entities/unit.entity';
@@ -29,7 +31,32 @@ export class ProductsService {
     private readonly taxRepo: Repository<Tax>,
     @InjectRepository(PriceList)
     private readonly priceListRepo: Repository<PriceList>,
+    @InjectRepository(ProductBarcode)
+    private readonly barcodeRepo: Repository<ProductBarcode>,
   ) {}
+
+  /**
+   * Resuelve un código de barras a su variante. Es la consulta del escaneo en
+   * caja, así que va contra el índice único `(store_id, barcode)`: coincidencia
+   * exacta, sin `ILIKE` ni comodines. El cajero pasa treinta productos
+   * seguidos y cada uno tiene que resolver en un viaje.
+   *
+   * El alcance entra en el `where`: un código de otra tienda es "no
+   * encontrado", no un producto ajeno en pantalla.
+   */
+  async findVariantByBarcode(
+    scope: TenantScope,
+    barcode: string,
+  ): Promise<ProductVariant> {
+    const found = await this.barcodeRepo.findOne({
+      where: { barcode, storeId: In(scope.effectiveStoreIds) },
+      relations: { productVariant: { product: true, unit: true } },
+    });
+    if (!found) {
+      throw new NotFoundException(`Código ${barcode} no encontrado`);
+    }
+    return found.productVariant;
+  }
 
   /** Listado paginado de productos con búsqueda y filtros opcionales. */
   async findAll(scope: TenantScope, args: FetchProductsArgs) {

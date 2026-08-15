@@ -5,6 +5,7 @@ import { Category } from './entities/category.entity';
 import { PriceList } from './entities/price-list.entity';
 import { PriceListItem } from './entities/price-list-item.entity';
 import { Product } from './entities/product.entity';
+import { ProductBarcode } from './entities/product-barcode.entity';
 import { ProductCostHistory } from './entities/product-cost-history.entity';
 import { ProductPriceHistory } from './entities/product-price-history.entity';
 import { ProductVariant } from './entities/product-variant.entity';
@@ -27,6 +28,7 @@ import { ProductsService } from './services/products.service';
       Unit,
       Product,
       ProductVariant,
+      ProductBarcode,
       PriceList,
       PriceListItem,
       Tax,

@@ -39,6 +39,7 @@ Todas las referencias entre módulos deben usar exactamente estas clases y rutas
 | units | products | Unit | src/products/entities/unit.entity.ts |
 | products | products | Product | src/products/entities/product.entity.ts |
 | product_variants | products | ProductVariant | src/products/entities/product-variant.entity.ts |
+| product_barcodes | products | ProductBarcode | src/products/entities/product-barcode.entity.ts |
 | price_lists | products | PriceList | src/products/entities/price-list.entity.ts |
 | price_list_items | products | PriceListItem | src/products/entities/price-list-item.entity.ts |
 | taxes | products | Tax | src/products/entities/tax.entity.ts |

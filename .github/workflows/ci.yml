@@ -117,9 +117,9 @@ jobs:
           echo "Tablas: ${TABLAS} · Enums: ${ENUMS}"
           # Cotas mínimas, no exactas: el esquema puede crecer con nuevas
           # migraciones, pero nunca debe encoger por una migración no aplicada.
-          # Son las 140 tablas del dominio + migrations, y los 67 enums.
-          if [ "$TABLAS" -lt 141 ] || [ "$ENUMS" -lt 67 ]; then
-            echo "::error::Esquema incompleto: se esperaban al menos 141 tablas y 67 enums"
+          # Son las 141 tablas del dominio + migrations, y los 67 enums.
+          if [ "$TABLAS" -lt 142 ] || [ "$ENUMS" -lt 67 ]; then
+            echo "::error::Esquema incompleto: se esperaban al menos 142 tablas y 67 enums"
             exit 1
           fi
 

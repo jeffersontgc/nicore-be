@@ -7,23 +7,24 @@ import {
   Index,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
   type Relation,
   UpdateDateColumn,
 } from 'typeorm';
 import { ProductStatus, ProductTrackingType } from '../../utils/enums';
 import { Store } from '../../stores/entities/store.entity';
+import { ProductBarcode } from './product-barcode.entity';
 import { Product } from './product.entity';
 import { Unit } from './unit.entity';
 
 /**
- * Variante de producto: unidad vendible con SKU, código de barras,
- * costo y precio base propios.
+ * Variante de producto: unidad vendible con SKU, costos y precio base propios.
+ * Sus códigos de barras viven en `product_barcodes`, porque son varios.
  */
 @Entity({ name: 'product_variants' })
 @ObjectType()
 @Index(['storeId', 'sku'], { unique: true })
-@Index(['storeId', 'barcode'], { unique: true })
 export class ProductVariant {
   /** Identificador numérico interno (nunca expuesto en GraphQL). */
   @PrimaryGeneratedColumn({ type: 'bigint' })
@@ -72,10 +73,10 @@ export class ProductVariant {
   @Field(() => String)
   sku: string;
 
-  /** Código de barras (único por tienda). */
-  @Column({ name: 'barcode', type: 'varchar', length: 100, nullable: true })
-  @Field(() => String, { nullable: true })
-  barcode?: string;
+  /** Códigos de barras que resuelven a esta variante. */
+  @OneToMany(() => ProductBarcode, (barcode) => barcode.productVariant)
+  @Field(() => [ProductBarcode])
+  barcodes: Relation<ProductBarcode[]>;
 
   /** Nombre de la variante. */
   @Column({ name: 'name', type: 'varchar', length: 255, nullable: true })

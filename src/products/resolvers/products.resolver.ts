@@ -8,6 +8,7 @@ import { FetchProductsArgs } from '../dto/fetch-products.args';
 import { Brand } from '../entities/brand.entity';
 import { Category } from '../entities/category.entity';
 import { PriceList } from '../entities/price-list.entity';
+import { ProductVariant } from '../entities/product-variant.entity';
 import { Product } from '../entities/product.entity';
 import { Tax } from '../entities/tax.entity';
 import { Unit } from '../entities/unit.entity';
@@ -43,6 +44,19 @@ export class ProductsResolver {
     @Args('uuid') uuid: string,
   ): Promise<Product> {
     return this.productsService.findOne(scope, uuid);
+  }
+
+  /**
+   * Resuelve un código de barras a su variante. Es la consulta del escaneo:
+   * el lector se comporta como un teclado, así que aquí llega la cadena tal
+   * cual la escribió, sin nada especial del lado del servidor.
+   */
+  @Query(() => ProductVariant, { name: 'variantByBarcode' })
+  variantByBarcode(
+    @Tenant() scope: TenantScope,
+    @Args('barcode') barcode: string,
+  ): Promise<ProductVariant> {
+    return this.productsService.findVariantByBarcode(scope, barcode);
   }
 
   /** Listado de categorías. */

@@ -103,7 +103,25 @@ query {
     uuid
     name
     description
-    variants { uuid sku barcode basePrice costPrice trackingType }
+    variants {
+      uuid sku basePrice costPrice trackingType
+      barcodes { barcode isPrimary label }
+    }
+  }
+}
+```
+
+Resolver un código escaneado. Coincidencia exacta y acotada a la tienda: un
+código de otra tienda devuelve "no encontrado". Ver [barcodes.md](./barcodes.md).
+
+```graphql
+query {
+  variantByBarcode(barcode: "7411000011225") {
+    uuid
+    sku
+    basePrice
+    product { name }
+    unit { name abbreviation decimalAllowed }
   }
 }
 ```
