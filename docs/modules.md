@@ -1,6 +1,6 @@
 # 🧩 Módulos
 
-19 módulos de dominio, más `auth`, `realtime` y la infraestructura común. Todos siguen la estructura de [standards.md](./standards.md).
+21 módulos de dominio, más `auth`, `realtime` y la infraestructura común. Todos siguen la estructura de [standards.md](./standards.md).
 
 > **Estado actual:** las entidades, relaciones y configuración están completas. Los servicios de dominio exponen solo **consultas de lectura** (listados paginados y búsqueda por `uuid`); no hay mutaciones ni lógica de negocio todavía. `auth` es la excepción: está implementado de extremo a extremo.
 
@@ -70,11 +70,6 @@ Queries: `purchases`, `purchase`, `purchaseOrders`, `purchaseOrder`.
 ### `deliveries`
 Entidades: `Delivery`, `DeliveryItem`, `DeliveryStatusHistory`, `DeliveryAddress`.
 Queries: `deliveries` (paginado), `delivery`.
-
-### `appointments`
-Entidades: `ServiceCategory`, `Service`, `EmployeeService`, `Appointment`, `AppointmentService`, `AppointmentStatusHistory`.
-Queries: `appointments` (paginado), `appointment`, `services`, `serviceCategories`.
-Para negocios de servicios (salones, talleres): `EmployeeService` define qué empleado presta qué servicio.
 
 ## Finanzas
 

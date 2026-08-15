@@ -50,13 +50,13 @@ src/
 │   └── migrations/          Migraciones SQL versionadas
 ├── common/filters/          Filtro global de excepciones (REST)
 ├── utils/
-│   ├── enums.ts             Los 66 enums del dominio + registerEnumType
+│   ├── enums.ts             Los 67 enums del dominio + registerEnumType
 │   └── models/success.ts    SuccessResponse — retorno universal de mutaciones
 ├── realtime/                Gateway socket.io
 ├── auth/                    Autenticación (ver docs/auth.md)
-└── <19 módulos de dominio>/ users, roles, stores, employees, products, customers,
+└── <21 módulos de dominio>/ users, roles, stores, employees, products, customers,
                              sales, cash-registers, inventory, suppliers, purchases,
-                             commissions, accounting, expenses, appointments,
+                             commissions, accounting, expenses,
                              attachments, notifications, audit, deliveries
 ```
 
@@ -80,7 +80,7 @@ Cada módulo de dominio sigue exactamente la misma estructura, descrita en [stan
 
 **Sin naming strategy: cada columna declara su nombre.** `@Column({ name: 'store_id' })`. Es más verboso pero el mapeo entre entidad y tabla queda explícito y no depende de una convención implícita que rompa al renombrar.
 
-**Las entidades foráneas se registran en `forFeature`, no se importa el módulo dueño.** Con ~134 entidades interconectadas, importar módulos entre sí produciría ciclos. Registrar la entidad ajena directamente da acceso al repositorio sin acoplar los módulos.
+**Las entidades foráneas se registran en `forFeature`, no se importa el módulo dueño.** Con ~140 entidades interconectadas, importar módulos entre sí produciría ciclos. Registrar la entidad ajena directamente da acceso al repositorio sin acoplar los módulos.
 
 **Toda mutación devuelve `SuccessResponse`.** Forma estable `{ status, uuid?, message? }` en todo el API, en lugar de que cada mutación devuelva una forma distinta.
 

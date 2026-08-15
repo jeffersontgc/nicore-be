@@ -293,7 +293,6 @@ export enum CommissionRuleType {
   FIXED_PER_ITEM = 'FIXED_PER_ITEM',
   PRODUCT_PERCENTAGE = 'PRODUCT_PERCENTAGE',
   CATEGORY_PERCENTAGE = 'CATEGORY_PERCENTAGE',
-  SERVICE_PERCENTAGE = 'SERVICE_PERCENTAGE',
   TARGET_BONUS = 'TARGET_BONUS',
 }
 
@@ -450,30 +449,6 @@ export enum ExpensePaymentStatus {
   COMPLETED = 'COMPLETED',
   FAILED = 'FAILED',
   CANCELLED = 'CANCELLED',
-}
-
-export enum AppointmentStatus {
-  SCHEDULED = 'SCHEDULED',
-  CONFIRMED = 'CONFIRMED',
-  IN_PROGRESS = 'IN_PROGRESS',
-  COMPLETED = 'COMPLETED',
-  CANCELLED = 'CANCELLED',
-  NO_SHOW = 'NO_SHOW',
-  RESCHEDULED = 'RESCHEDULED',
-}
-
-export enum AppointmentPaymentStatus {
-  UNPAID = 'UNPAID',
-  PARTIALLY_PAID = 'PARTIALLY_PAID',
-  PAID = 'PAID',
-}
-
-export enum AppointmentSource {
-  MANUAL = 'MANUAL',
-  ONLINE = 'ONLINE',
-  PHONE = 'PHONE',
-  WHATSAPP = 'WHATSAPP',
-  API = 'API',
 }
 
 export enum AttachmentStatus {
@@ -636,11 +611,6 @@ registerEnumType(BankReconciliationStatus, {
 });
 registerEnumType(ExpenseStatus, { name: 'ExpenseStatus' });
 registerEnumType(ExpensePaymentStatus, { name: 'ExpensePaymentStatus' });
-registerEnumType(AppointmentStatus, { name: 'AppointmentStatus' });
-registerEnumType(AppointmentPaymentStatus, {
-  name: 'AppointmentPaymentStatus',
-});
-registerEnumType(AppointmentSource, { name: 'AppointmentSource' });
 registerEnumType(AttachmentStatus, { name: 'AttachmentStatus' });
 registerEnumType(AttachmentVisibility, { name: 'AttachmentVisibility' });
 registerEnumType(PriceHistoryChangeType, { name: 'PriceHistoryChangeType' });

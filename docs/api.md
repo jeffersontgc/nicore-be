@@ -72,7 +72,6 @@ query    { mySessions: [UserSession!]! }
 | inventory | `inventoryBalances`, `inventoryMovements` | `inventoryAdjustment`, `stockTransfer`, `inventoryCount` | — |
 | purchases | `purchases`, `purchaseOrders` | `purchase`, `purchaseOrder` | — |
 | deliveries | `deliveries` | `delivery` | — |
-| appointments | `appointments` | `appointment` | `services`, `serviceCategories` |
 | accounting | `journalEntries` | `journalEntry` | `accounts`, `financialAccounts` |
 | expenses | `expenses` | `expense` | `expenseCategories` |
 | commissions | `commissionEntries` | `commissionPlan` | `commissionPlans` |

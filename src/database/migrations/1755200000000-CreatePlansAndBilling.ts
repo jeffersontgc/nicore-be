@@ -252,7 +252,6 @@ export class CreatePlansAndBilling1755200000000 implements MigrationInterface {
         (gen_random_uuid(), 'customers',      'Clientes',                false, 120),
         (gen_random_uuid(), 'products',       'Catálogo de productos',   false, 130),
         (gen_random_uuid(), 'inventory',      'Inventario',              false, 140),
-        (gen_random_uuid(), 'appointments',   'Servicios y citas',       false, 150),
         (gen_random_uuid(), 'purchases',      'Compras',                 false, 200),
         (gen_random_uuid(), 'suppliers',      'Proveedores',             false, 210),
         (gen_random_uuid(), 'employees',      'Recursos humanos',        false, 220),
@@ -270,13 +269,12 @@ export class CreatePlansAndBilling1755200000000 implements MigrationInterface {
         (gen_random_uuid(), 'FULL',  'Full',   'Para administrar y crecer: todo el sistema sin topes', 0, 30);
     `);
 
-    // Basic sirve para vender; full para administrar. Citas entra en basic
-    // porque una barbería sin agenda no tiene producto que comprar.
+    // Basic sirve para vender y controlar existencias; full para administrar.
     await queryRunner.query(`
       INSERT INTO "plan_modules" ("plan_id", "module_id")
       SELECT p.id, m.id FROM "plans" p, "modules" m
        WHERE p.code = 'BASIC'
-         AND (m.is_core OR m.code IN ('sales','cash_registers','customers','products','inventory','appointments'));
+         AND (m.is_core OR m.code IN ('sales','cash_registers','customers','products','inventory'));
 
       -- Trial y full comparten techo: en la demostración se enseña todo.
       INSERT INTO "plan_modules" ("plan_id", "module_id")
@@ -308,28 +306,20 @@ export class CreatePlansAndBilling1755200000000 implements MigrationInterface {
       WHERE p.code = 'FULL';
     `);
 
-    // Tipos de negocio con su stack sugerido.
+    // Tipos de negocio con su stack sugerido. Todos venden con inventario: el
+    // producto no cubre negocios de servicios con agenda.
     await queryRunner.query(`
       INSERT INTO "business_types" ("uuid", "code", "name", "description") VALUES
-        (gen_random_uuid(), 'BARBERSHOP',  'Barbería o salón',      'Servicios con cita y comisiones por estilista'),
-        (gen_random_uuid(), 'HARDWARE',    'Ferretería',            'Venta de mercadería con compras a proveedores'),
-        (gen_random_uuid(), 'PHARMACY',    'Farmacia',              'Inventario con lotes y fechas de vencimiento'),
-        (gen_random_uuid(), 'CLOTHING',    'Tienda de ropa',        'Inventario con variantes de talla y color'),
-        (gen_random_uuid(), 'RESTAURANT',  'Restaurante o café',    'Venta rápida con entregas'),
-        (gen_random_uuid(), 'WORKSHOP',    'Taller o servicio técnico', 'Servicios con cita e inventario de repuestos'),
-        (gen_random_uuid(), 'DISTRIBUTOR', 'Distribuidora',         'Varias sucursales con entregas y compras')
+        (gen_random_uuid(), 'HARDWARE',    'Ferretería',         'Venta de mercadería con compras a proveedores'),
+        (gen_random_uuid(), 'PHARMACY',    'Farmacia',           'Inventario con lotes y fechas de vencimiento'),
+        (gen_random_uuid(), 'CLOTHING',    'Tienda de ropa',     'Inventario con variantes de talla y color'),
+        (gen_random_uuid(), 'FOOTWEAR',    'Tienda de calzado',  'Inventario con variantes de talla y modelo'),
+        (gen_random_uuid(), 'RESTAURANT',  'Restaurante o café', 'Venta rápida con entregas'),
+        (gen_random_uuid(), 'DISTRIBUTOR', 'Distribuidora',      'Varias sucursales con entregas y compras')
       ON CONFLICT ("code") DO NOTHING;
     `);
 
     const stacks: Record<string, string[]> = {
-      BARBERSHOP: [
-        'sales',
-        'cash_registers',
-        'customers',
-        'appointments',
-        'commissions',
-        'employees',
-      ],
       HARDWARE: [
         'sales',
         'cash_registers',
@@ -356,6 +346,14 @@ export class CreatePlansAndBilling1755200000000 implements MigrationInterface {
         'inventory',
         'purchases',
       ],
+      FOOTWEAR: [
+        'sales',
+        'cash_registers',
+        'customers',
+        'products',
+        'inventory',
+        'purchases',
+      ],
       RESTAURANT: [
         'sales',
         'cash_registers',
@@ -363,15 +361,6 @@ export class CreatePlansAndBilling1755200000000 implements MigrationInterface {
         'inventory',
         'purchases',
         'deliveries',
-      ],
-      WORKSHOP: [
-        'sales',
-        'cash_registers',
-        'customers',
-        'appointments',
-        'products',
-        'inventory',
-        'employees',
       ],
       DISTRIBUTOR: [
         'sales',
@@ -382,6 +371,7 @@ export class CreatePlansAndBilling1755200000000 implements MigrationInterface {
         'purchases',
         'suppliers',
         'deliveries',
+        'commissions',
       ],
     };
 

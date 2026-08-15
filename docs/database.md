@@ -2,14 +2,14 @@
 
 ## Origen del esquema
 
-El esquema completo proviene del diagrama `mystoresystem.sql` en la raíz del repositorio: **66 tipos ENUM, 134 tablas, 327 llaves foráneas** e índices.
+El esquema completo proviene del diagrama `mystoresystem.sql` en la raíz del repositorio: **63 tipos ENUM, 128 tablas, 311 llaves foráneas** e índices.
 
 Ese archivo se tradujo a dos artefactos que sí forman parte del código:
 
-1. **`src/utils/enums.ts`** — los 66 enums como enums de TypeScript, registrados en GraphQL con `registerEnumType`.
+1. **`src/utils/enums.ts`** — los 63 enums del diagrama como enums de TypeScript, registrados en GraphQL con `registerEnumType`.
 2. **`src/database/migrations/1755000000000-InitialSchema.ts`** — la migración inicial que crea todo el esquema.
 
-Y a partir de ahí, una entidad TypeORM por tabla, repartidas en 19 módulos. El mapa canónico tabla → módulo → clase → archivo está en [entity-map.md](./entity-map.md).
+Y a partir de ahí, una entidad TypeORM por tabla, repartidas en 21 módulos. El mapa canónico tabla → módulo → clase → archivo está en [entity-map.md](./entity-map.md).
 
 ## Migraciones
 
@@ -78,7 +78,6 @@ Las llaves foráneas cuyo nombre no termina en `_id` (`created_by`, `approved_by
 | Comisiones | 4 | planes, reglas, asignaciones, devengos |
 | Contabilidad | 9 | plan de cuentas, asientos, periodos, bancos, conciliación |
 | Gastos | 4 | `expenses`, categorías, líneas, pagos |
-| Servicios y citas | 6 | `services`, `appointments`, agenda por empleado |
 | Entregas | 4 | `deliveries`, ítems, direcciones, historial |
 | Notificaciones | 10 | plantillas, envíos multicanal, preferencias, dispositivos |
 | Auditoría | 3 | `audit_logs`, cambios campo a campo, claves de idempotencia |

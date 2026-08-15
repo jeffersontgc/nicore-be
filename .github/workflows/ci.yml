@@ -117,9 +117,9 @@ jobs:
           echo "Tablas: ${TABLAS} · Enums: ${ENUMS}"
           # Cotas mínimas, no exactas: el esquema puede crecer con nuevas
           # migraciones, pero nunca debe encoger por una migración no aplicada.
-          # Son las 134 tablas del dominio + migrations, y los 66 enums.
-          if [ "$TABLAS" -lt 135 ] || [ "$ENUMS" -lt 66 ]; then
-            echo "::error::Esquema incompleto: se esperaban al menos 135 tablas y 66 enums"
+          # Son las 140 tablas del dominio + migrations, y los 67 enums.
+          if [ "$TABLAS" -lt 141 ] || [ "$ENUMS" -lt 67 ]; then
+            echo "::error::Esquema incompleto: se esperaban al menos 141 tablas y 67 enums"
             exit 1
           fi
 
@@ -181,7 +181,7 @@ jobs:
       - name: Consultar un módulo de cada área
         run: |
           for q in products stores customers sales suppliers purchases \
-                   deliveries appointments expenses auditLogs; do
+                   deliveries inventoryBalances expenses auditLogs; do
             curl -sf -X POST http://localhost:3000/graphql \
               -H 'Content-Type: application/json' \
               -H "Authorization: Bearer ${TOKEN}" \

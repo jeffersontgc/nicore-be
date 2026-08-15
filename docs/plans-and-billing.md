@@ -16,9 +16,9 @@ Diseño del modelo comercial de Nicore: qué ve cada tienda, cuánto puede crece
 | **Capacidad** | ¿Cuántos usuarios, sucursales, productos? | El plan contratado |
 | **Vigencia** | ¿Puede entrar hoy? | El estado de la suscripción |
 
-Están separadas a propósito. Si el plan decidiera también qué se ve, harían falta planes como `basic-barbería` y `full-ferretería`, y cada tipo de negocio nuevo duplicaría el catálogo.
+Están separadas a propósito. Si el plan decidiera también qué se ve, harían falta planes como `basic-restaurante` y `full-ferretería`, y cada tipo de negocio nuevo duplicaría el catálogo.
 
-Una barbería en plan full sigue sin necesitar contabilidad; una ferretería en basic sí necesita compras, aunque limitadas. El plan dice **cuánto**, el tipo de negocio dice **qué**.
+Un restaurante en plan full sigue sin necesitar comisiones de vendedor; una ferretería en basic sí necesita compras, aunque limitadas. El plan dice **cuánto**, el tipo de negocio dice **qué**.
 
 Una acción se permite si: el módulo está visible **y** el plan lo incluye **y** la suscripción está vigente **y** no se superó el límite.
 
@@ -30,7 +30,7 @@ Una acción se permite si: el módulo está visible **y** el plan lo incluye **y
 
 | Columna | Notas |
 |---|---|
-| `code` | `sales`, `inventory`, `purchases`, `appointments`, `accounting`… |
+| `code` | `sales`, `inventory`, `purchases`, `accounting`, `deliveries`… |
 | `name`, `description` | Para la interfaz de administración |
 | `is_core` | Los que nunca se apagan: usuarios, tiendas, configuración, auditoría |
 | `sort_order` | Orden en el menú |
@@ -56,7 +56,7 @@ Una acción se permite si: el módulo está visible **y** el plan lo incluye **y
 | `suspended_at`, `suspended_by`, `suspension_reason` | Quién suspendió, cuándo y por qué |
 | `sold_by`, `collector_id` | Vendedor que la colocó y cobrador asignado |
 
-**`store_modules`** — ajuste fino de visibilidad: `store_id`, `module_code`, `is_enabled`, quién lo cambió. Aquí es donde activas inventario a una barbería concreta aunque su plantilla no lo traiga.
+**`store_modules`** — ajuste fino de visibilidad: `store_id`, `module_code`, `is_enabled`, quién lo cambió. Aquí es donde activas comisiones a una ferretería concreta aunque su plantilla no las traiga.
 
 **`store_limits`** — ajuste fino de capacidad, misma idea: subirle el tope de productos a un cliente sin inventarle un plan.
 
@@ -141,10 +141,10 @@ El motivo de la excepción es que parte de esa información el negocio tiene obl
 
 **Techo de módulos:**
 
-- **Basic — opera:** ventas y punto de venta, caja, clientes, inventario, servicios y citas.
+- **Basic — opera:** ventas y punto de venta, caja, clientes, catálogo e inventario.
 - **Full — administra y crece:** todo lo de basic más compras y proveedores, contabilidad y finanzas, gastos, comisiones, recursos humanos, entregas, multi-sucursal y reportes avanzados.
 
-El criterio es que **basic sirva para vender y full para administrar**. Por eso citas y servicios entran en basic: una barbería en basic sin agenda no tiene producto.
+El criterio es que **basic sirva para vender y full para administrar**. Por eso inventario entra en basic: todos los negocios que cubre el producto venden mercadería, y un POS sin control de existencias no le sirve a ninguno.
 
 Trial da acceso al techo de full, con límites pequeños. Es la mejor demostración y el vendedor enseña todo.
 
@@ -154,15 +154,16 @@ Plantillas que se precargan al dar de alta la tienda y luego ajustas.
 
 | Tipo de negocio | Módulos sugeridos |
 |---|---|
-| **Barbería / salón** | Ventas, caja, clientes, servicios y citas, comisiones, empleados |
-| **Ferretería** | Ventas, caja, clientes, inventario, compras, proveedores |
-| **Farmacia** | Ventas, caja, clientes, inventario (con lotes y vencimiento), compras, proveedores |
-| **Tienda de ropa** | Ventas, caja, clientes, inventario (con variantes), compras |
-| **Restaurante / cafetería** | Ventas, caja, inventario, compras, entregas |
-| **Taller / servicio técnico** | Ventas, caja, clientes, servicios y citas, inventario de repuestos, empleados |
-| **Distribuidora** | Ventas, caja, clientes, inventario, compras, proveedores, entregas, multi-sucursal |
+| **Ferretería** | Ventas, caja, clientes, catálogo, inventario, compras, proveedores |
+| **Farmacia** | Ventas, caja, clientes, catálogo, inventario (con lotes y vencimiento), compras, proveedores |
+| **Tienda de ropa** | Ventas, caja, clientes, catálogo, inventario (con variantes de talla y color), compras |
+| **Tienda de calzado** | Ventas, caja, clientes, catálogo, inventario (con variantes de talla y modelo), compras |
+| **Restaurante / cafetería** | Ventas, caja, catálogo, inventario, compras, entregas |
+| **Distribuidora** | Ventas, caja, clientes, catálogo, inventario, compras, proveedores, entregas, comisiones |
 
 Son sugerencias, no restricciones: el superadministrador puede encender o apagar cualquier módulo por tienda.
+
+**Todos venden mercadería con inventario.** El producto no cubre negocios de servicios con agenda —barberías, salones, talleres—: no hay módulo de citas ni forma de reservar horas. Si algún día se abre esa vertical, sería un módulo nuevo, no un ajuste de plantilla.
 
 ## 6. Flujo de venta y cobro
 

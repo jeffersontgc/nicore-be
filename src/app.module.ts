@@ -38,7 +38,6 @@ import { CashRegistersModule } from './cash-registers/cash-registers.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { PurchasesModule } from './purchases/purchases.module';
 import { DeliveriesModule } from './deliveries/deliveries.module';
-import { AppointmentsModule } from './appointments/appointments.module';
 import { AccountingModule } from './accounting/accounting.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { CommissionsModule } from './commissions/commissions.module';
@@ -152,7 +151,6 @@ import { BillingModule } from './billing/billing.module';
     InventoryModule,
     PurchasesModule,
     DeliveriesModule,
-    AppointmentsModule,
     AccountingModule,
     ExpensesModule,
     CommissionsModule,

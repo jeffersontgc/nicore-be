@@ -115,12 +115,6 @@ Todas las referencias entre módulos deben usar exactamente estas clases y rutas
 | expenses | expenses | Expense | src/expenses/entities/expense.entity.ts |
 | expense_items | expenses | ExpenseItem | src/expenses/entities/expense-item.entity.ts |
 | expense_payments | expenses | ExpensePayment | src/expenses/entities/expense-payment.entity.ts |
-| service_categories | appointments | ServiceCategory | src/appointments/entities/service-category.entity.ts |
-| services | appointments | Service | src/appointments/entities/service.entity.ts |
-| employee_services | appointments | EmployeeService | src/appointments/entities/employee-service.entity.ts |
-| appointments | appointments | Appointment | src/appointments/entities/appointment.entity.ts |
-| appointment_services | appointments | AppointmentService | src/appointments/entities/appointment-service.entity.ts |
-| appointment_status_history | appointments | AppointmentStatusHistory | src/appointments/entities/appointment-status-history.entity.ts |
 | attachments | attachments | Attachment | src/attachments/entities/attachment.entity.ts |
 | notification_templates | notifications | NotificationTemplate | src/notifications/entities/notification-template.entity.ts |
 | notifications | notifications | Notification | src/notifications/entities/notification.entity.ts |

@@ -10,12 +10,12 @@ Construido con **NestJS 11 + GraphQL (code-first) + TypeORM + PostgreSQL + Redis
 |---|---|
 | Configuración, Docker, base de datos, migraciones | ✅ Completo |
 | **Autenticación** (registro, login, refresh, sesiones, revocación) | ✅ Completo y probado |
-| **134 entidades** con relaciones, enums e índices | ✅ Completo |
+| **140 entidades** con relaciones, enums e índices | ✅ Completo |
 | Consultas de lectura por módulo (listados paginados, búsqueda por uuid) | ✅ Completo |
 | WebSockets (gateway, autenticación, salas) | ✅ Operativo |
 | Cola de trabajos BullMQ | ⚙️ Configurada, worker en esqueleto |
 | **Lógica de negocio y mutaciones de dominio** | ⛔ Pendiente — siguiente fase |
-| **Aislamiento multi-tenant** (autorización y filtrado por tienda) | ✅ Completo en los 19 módulos |
+| **Aislamiento multi-tenant** (autorización y filtrado por tienda) | ✅ Completo en los módulos de dominio |
 | **Planes, suscripciones y cobranza** | ✅ Implementado ([docs](./docs/plans-and-billing.md)) |
 | Guard de roles y permisos | ⛔ Pendiente |
 
@@ -48,10 +48,10 @@ src/
 ├── config/              Configuración tipada + validación Joi
 ├── database/            Conexión TypeORM y migraciones
 ├── common/filters/      Filtro global de excepciones
-├── utils/               66 enums del dominio + SuccessResponse
+├── utils/               67 enums del dominio + SuccessResponse
 ├── auth/                Autenticación JWT (GraphQL + REST)
 ├── realtime/            Gateway socket.io
-└── 19 módulos de dominio
+└── 21 módulos de dominio
 ```
 
 Cada módulo de dominio tiene la misma forma:
@@ -66,7 +66,7 @@ Cada módulo de dominio tiene la misma forma:
 └── services/     <modulo>.service.ts
 ```
 
-Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `appointments` · `accounting` · `expenses` · `commissions` · `notifications` · `audit` · `attachments` · `exchange-rates` · `subscriptions` · `billing`
+Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `accounting` · `expenses` · `commissions` · `notifications` · `audit` · `attachments` · `exchange-rates` · `subscriptions` · `billing`
 
 ## Documentación
 
