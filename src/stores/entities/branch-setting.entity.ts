@@ -55,6 +55,14 @@ export class BranchSetting {
   @Field(() => Boolean, { nullable: true })
   allowCreditSales?: boolean;
 
+  /**
+   * Sesión de caja por cajero (override de la tienda). Nulo hereda: una
+   * sucursal grande puede querer turnos aunque la tienda no los use.
+   */
+  @Column({ name: 'cash_session_per_user', type: 'boolean', nullable: true })
+  @Field(() => Boolean, { nullable: true })
+  cashSessionPerUser?: boolean;
+
   /** Habilita comisiones (override de la tienda). */
   @Column({ name: 'commission_enabled', type: 'boolean', nullable: true })
   @Field(() => Boolean, { nullable: true })

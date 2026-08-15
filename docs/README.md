@@ -9,6 +9,7 @@
 | [auth.md](./auth.md) | Autenticación JWT, sesiones, rotación de tokens, guards y decoradores |
 | [multi-tenant.md](./multi-tenant.md) | Aislamiento por tienda: cómo se autoriza y se acota cada consulta |
 | [plans-and-billing.md](./plans-and-billing.md) | Planes, visibilidad de módulos por tipo de negocio, suspensión y cobranza presencial |
+| [cash-register.md](./cash-register.md) | Caja: qué entra y qué no, arqueo por turno y corte del día |
 | [store-credit.md](./store-credit.md) | **Diseño acordado, sin implementar.** Fiado: cuenta por tienda, movimiento por sucursal, límites y abonos |
 | [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 19 módulos de dominio |
 | [api.md](./api.md) | Referencia de operaciones GraphQL y endpoints REST |

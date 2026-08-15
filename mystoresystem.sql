@@ -165,7 +165,8 @@ CREATE TYPE "cash_movement_type" AS ENUM (
   'WITHDRAWAL',
   'ADJUSTMENT',
   'OPENING',
-  'CLOSING'
+  'CLOSING',
+  'CREDIT_PAYMENT'
 );
 
 CREATE TYPE "credit_transaction_type" AS ENUM (
@@ -635,6 +636,7 @@ CREATE TABLE "store_settings" (
   "allow_negative_stock" boolean NOT NULL DEFAULT false,
   "allow_credit_sales" boolean NOT NULL DEFAULT false,
   "default_credit_limit" numeric(15,2) NOT NULL DEFAULT 0,
+  "cash_session_per_user" boolean NOT NULL DEFAULT true,
   "commission_enabled" boolean NOT NULL DEFAULT false,
   "default_price_list_id" bigint,
   "default_tax_id" bigint,
@@ -1351,7 +1353,9 @@ CREATE TABLE "cash_registers" (
   "store_branch_id" bigint NOT NULL,
   "name" varchar(100) NOT NULL,
   "code" varchar(50) NOT NULL,
-  "is_active" boolean NOT NULL DEFAULT true
+  "is_active" boolean NOT NULL DEFAULT true,
+  "created_at" timestamptz NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  "updated_at" timestamptz NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 
 CREATE TABLE "cash_register_sessions" (
@@ -1378,6 +1382,7 @@ CREATE TABLE "cash_movements" (
   "amount" numeric(15,2) NOT NULL,
   "sale_payment_id" bigint,
   "sale_return_payment_id" bigint,
+  "credit_transaction_id" bigint,
   "reference" varchar(255),
   "description" text,
   "created_by" bigint,
@@ -2296,6 +2301,7 @@ CREATE TABLE "branch_settings" (
   "store_branch_id" bigint NOT NULL,
   "allow_negative_stock" boolean,
   "allow_credit_sales" boolean,
+  "cash_session_per_user" boolean,
   "commission_enabled" boolean,
   "default_price_list_id" bigint,
   "default_tax_id" bigint,
@@ -2677,6 +2683,11 @@ CREATE INDEX ON "cash_register_sessions" ("closed_by");
 CREATE INDEX ON "cash_register_sessions" ("status");
 
 CREATE INDEX ON "cash_movements" ("cash_session_id");
+
+CREATE INDEX ON "cash_movements" ("credit_transaction_id");
+
+-- Una sola sesión abierta por caja: con dos, ningún arqueo cuadra.
+CREATE UNIQUE INDEX ON "cash_register_sessions" ("cash_register_id") WHERE "status" = 'OPEN';
 
 CREATE INDEX ON "cash_movements" ("movement_type");
 
@@ -3339,6 +3350,8 @@ ALTER TABLE "cash_movements" ADD FOREIGN KEY ("cash_session_id") REFERENCES "cas
 ALTER TABLE "cash_movements" ADD FOREIGN KEY ("sale_payment_id") REFERENCES "sale_payments" ("id") ON DELETE SET NULL ON UPDATE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "cash_movements" ADD FOREIGN KEY ("sale_return_payment_id") REFERENCES "sale_return_payments" ("id") ON DELETE SET NULL ON UPDATE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE "cash_movements" ADD FOREIGN KEY ("credit_transaction_id") REFERENCES "customer_credit_transactions" ("id") ON DELETE SET NULL ON UPDATE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "cash_movements" ADD FOREIGN KEY ("created_by") REFERENCES "users" ("id") ON DELETE SET NULL ON UPDATE CASCADE DEFERRABLE INITIALLY IMMEDIATE;
 

@@ -67,6 +67,18 @@ export class StoreSetting {
   @Field(() => Float)
   defaultCreditLimit: number;
 
+  /**
+   * Si cada cajero abre y cierra su propia sesión de caja.
+   *
+   * Con `true` el faltante tiene dueño: al cambiar de turno se cuenta el
+   * dinero. Con `false` la caja se abre una vez y todos venden en ella —más
+   * cómodo, pero el descuadre aparece al final sin responsable. Se sigue
+   * sabiendo quién hizo cada movimiento en ambos casos.
+   */
+  @Column({ name: 'cash_session_per_user', type: 'boolean', default: true })
+  @Field(() => Boolean)
+  cashSessionPerUser: boolean;
+
   /** Habilita el cálculo de comisiones para vendedores. */
   @Column({ name: 'commission_enabled', type: 'boolean', default: false })
   @Field(() => Boolean)

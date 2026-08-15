@@ -12,6 +12,7 @@ import { CashMovementType } from '../../utils/enums';
 import { User } from '../../users/entities/user.entity';
 import { SalePayment } from '../../sales/entities/sale-payment.entity';
 import { SaleReturnPayment } from '../../sales/entities/sale-return-payment.entity';
+import { CustomerCreditTransaction } from '../../customers/entities/customer-credit-transaction.entity';
 import { CashRegisterSession } from './cash-register-session.entity';
 
 /**
@@ -75,6 +76,25 @@ export class CashMovement {
   @JoinColumn({ name: 'sale_return_payment_id' })
   @Field(() => SaleReturnPayment, { nullable: true })
   saleReturnPayment?: Relation<SaleReturnPayment>;
+
+  @Column({ name: 'credit_transaction_id', type: 'bigint', nullable: true })
+  @HideField()
+  creditTransactionId?: number;
+
+  /**
+   * Abono a un fiado que originó este movimiento.
+   *
+   * El abono entra a la caja pero no es una venta ni una devolución, así que
+   * no encaja en los otros dos enlaces. Sin él, el dinero entraría sin saberse
+   * de qué deuda venía.
+   */
+  @ManyToOne(() => CustomerCreditTransaction, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
+  @JoinColumn({ name: 'credit_transaction_id' })
+  @Field(() => CustomerCreditTransaction, { nullable: true })
+  creditTransaction?: Relation<CustomerCreditTransaction>;
 
   /** Referencia externa del movimiento. */
   @Column({ name: 'reference', type: 'varchar', length: 255, nullable: true })

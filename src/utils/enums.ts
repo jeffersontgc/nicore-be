@@ -170,6 +170,11 @@ export enum CashMovementType {
   ADJUSTMENT = 'ADJUSTMENT',
   OPENING = 'OPENING',
   CLOSING = 'CLOSING',
+  /**
+   * Abono a un fiado. Entra efectivo a la caja, pero no corresponde a ninguna
+   * venta del turno; se distingue de DEPOSIT, que es reponer cambio.
+   */
+  CREDIT_PAYMENT = 'CREDIT_PAYMENT',
 }
 
 export enum CreditTransactionType {

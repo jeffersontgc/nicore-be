@@ -54,4 +54,12 @@ export class CashRegister {
   @typeorm.Column({ name: 'is_active', type: 'boolean', default: true })
   @Field(() => Boolean)
   isActive: boolean;
+
+  @typeorm.CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  @Field(() => Date)
+  createdAt: Date;
+
+  @typeorm.UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  @Field(() => Date)
+  updatedAt: Date;
 }
