@@ -12,6 +12,7 @@ import { CreditTransactionType } from '../../utils/enums';
 import { User } from '../../users/entities/user.entity';
 import { Sale } from '../../sales/entities/sale.entity';
 import { SaleReturn } from '../../sales/entities/sale-return.entity';
+import { StoreBranch } from '../../stores/entities/store-branch.entity';
 import { CustomerCreditAccount } from './customer-credit-account.entity';
 
 /**
@@ -40,6 +41,32 @@ export class CustomerCreditTransaction {
   @JoinColumn({ name: 'credit_account_id' })
   @Field(() => CustomerCreditAccount)
   creditAccount: Relation<CustomerCreditAccount>;
+
+  @Column({ name: 'store_branch_id', type: 'bigint', nullable: true })
+  @HideField()
+  storeBranchId?: number;
+
+  /**
+   * Sucursal donde se fió o se abonó.
+   *
+   * La cuenta es de la tienda —el límite es uno solo para todos los locales—
+   * pero cada movimiento guarda dónde ocurrió. Eso permite que una sucursal
+   * consulte lo que se fió en otra, que es lo que impide multiplicar el
+   * crédito fiando en cada local, y que el cliente abone donde le quede cerca.
+   */
+  @ManyToOne(() => StoreBranch, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'store_branch_id' })
+  @Field(() => StoreBranch, { nullable: true })
+  storeBranch?: Relation<StoreBranch>;
+
+  /**
+   * Fecha esperada de pago del cargo. Opcional a propósito: el plazo real
+   * suele ser "cuando cobre la quincena". Sin ella hay deudores, pero no
+   * morosos.
+   */
+  @Column({ name: 'due_date', type: 'date', nullable: true })
+  @Field(() => String, { nullable: true })
+  dueDate?: string;
 
   @Column({ name: 'sale_id', type: 'bigint', nullable: true })
   @HideField()

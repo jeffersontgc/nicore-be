@@ -1,4 +1,4 @@
-import { Field, HideField, ObjectType } from '@nestjs/graphql';
+import { Field, Float, HideField, ObjectType } from '@nestjs/graphql';
 import {
   Column,
   CreateDateColumn,
@@ -48,10 +48,24 @@ export class StoreSetting {
   @Field(() => Boolean)
   allowNegativeStock: boolean;
 
-  /** Permite ventas a crédito. */
+  /** Habilita el fiado en la tienda. Una sucursal puede sobrescribirlo. */
   @Column({ name: 'allow_credit_sales', type: 'boolean', default: false })
   @Field(() => Boolean)
   allowCreditSales: boolean;
+
+  /**
+   * Límite de crédito que se propone al abrir la cuenta de un deudor nuevo,
+   * para no teclearlo en cada alta. El dueño lo ajusta por cliente.
+   */
+  @Column({
+    name: 'default_credit_limit',
+    type: 'numeric',
+    precision: 15,
+    scale: 2,
+    default: 0,
+  })
+  @Field(() => Float)
+  defaultCreditLimit: number;
 
   /** Habilita el cálculo de comisiones para vendedores. */
   @Column({ name: 'commission_enabled', type: 'boolean', default: false })
