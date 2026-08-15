@@ -2,7 +2,7 @@
 
 Diseño del modelo comercial de Nicore: qué ve cada tienda, cuánto puede crecer, si puede operar hoy y cómo se controla el cobro presencial.
 
-> **Estado: implementado.** Las diez tablas existen (migración `1755200000000-CreatePlansAndBilling`), con los catálogos sembrados: 18 módulos, 3 planes con sus techos y límites, y 7 tipos de negocio con su stack.
+> **Estado: implementado.** Las diez tablas existen (migración `1755200000000-CreatePlansAndBilling`), con los catálogos sembrados: 17 módulos, 3 planes con sus techos y límites, y 6 tipos de negocio con su stack.
 >
 > Funcionando y verificado: resolución en cascada de módulos y límites (`subscriptions`), cobranza con pagos parciales y reactivación automática (`billing`), y el bloqueo por suspensión en el login.
 >
@@ -35,7 +35,7 @@ Una acción se permite si: el módulo está visible **y** el plan lo incluye **y
 | `is_core` | Los que nunca se apagan: usuarios, tiendas, configuración, auditoría |
 | `sort_order` | Orden en el menú |
 
-**`plans`** — `TRIAL`, `BASIC`, `FULL`. Código, nombre, descripción, precio de referencia y si está activo. El precio es referencial: la venta es presencial y el vendedor puede pactar otra cosa, que se refleja en el cargo.
+**`plans`** — `TRIAL`, `BASIC`, `FULL`. Código, nombre, descripción, precio de referencia y si está activo. El precio es referencial: la venta es presencial y se puede pactar otra cosa, que se refleja en el cargo.
 
 **`plan_modules`** — el techo de cada plan: qué módulos permite como máximo.
 
@@ -54,7 +54,6 @@ Una acción se permite si: el módulo está visible **y** el plan lo incluye **y
 | `trial_ends_at` | |
 | `current_period_start` / `current_period_end` | Período que cubre el último cargo |
 | `suspended_at`, `suspended_by`, `suspension_reason` | Quién suspendió, cuándo y por qué |
-| `sold_by`, `collector_id` | Vendedor que la colocó y cobrador asignado |
 
 **`store_modules`** — ajuste fino de visibilidad: `store_id`, `module_code`, `is_enabled`, quién lo cambió. Aquí es donde activas comisiones a una ferretería concreta aunque su plantilla no las traiga.
 
@@ -83,17 +82,16 @@ Esto permite vender planes estándar y hacer excepciones puntuales, que es exact
 | `status` | `PENDING`, `PARTIAL`, `PAID`, `OVERDUE`, `CANCELLED` |
 | `issued_at` | |
 
-**`platform_payments`** — cada cobro que registra la gente en la calle.
+**`platform_payments`** — cada cobro registrado.
 
 | Columna | Notas |
 |---|---|
 | `charge_id` | |
 | `amount`, `paid_at` | Se admiten **pagos parciales**: en cobro presencial pasa constantemente |
 | `method` | `CASH`, `TRANSFER`, `CHECK` |
-| `collected_by` | El cobrador. Base del corte por persona |
 | `receipt_number`, `notes` | |
 
-Vendedores y cobradores son usuarios con `role_scope = SYSTEM`, que ya existe en el esquema. No pertenecen a ninguna tienda.
+No hay vendedores ni cobradores como entidades: el superadministrador vende, cobra y registra los pagos. Guardar quién hizo cada cosa cuando siempre es la misma persona no aporta nada, así que esas columnas no existen. Si algún día hay equipo, volverían apuntando a una tabla de personal de la plataforma, no a `users` — un vendedor de calle no necesita cuenta en el sistema que se le vende a las tiendas.
 
 ## 3. Estados y transiciones
 
@@ -107,7 +105,7 @@ TRIAL ──(vence sin pago)──> OVERDUE ──(el superadmin decide)──> 
 
 - **`OVERDUE`** es informativo: el cargo venció, la tienda **sigue operando**. Es lo que aparece en la lista de mora.
 - **`SUSPENDED`** lo pone el superadministrador a mano. La suspensión automática rompe relaciones comerciales: tú conoces al cliente y sabes si es un despiste o una fuga.
-- **La reactivación sí es automática** al registrar el pago que salda la deuda. Si no, tu cobrador cobra y el cliente sigue bloqueado esperando a que alguien lo reactive.
+- **La reactivación sí es automática** al registrar el pago que salda la deuda. Si no, se cobra y el cliente sigue bloqueado esperando a que alguien lo reactive a mano.
 
 ### Qué significa estar suspendida
 
@@ -115,10 +113,10 @@ TRIAL ──(vence sin pago)──> OVERDUE ──(el superadmin decide)──> 
 
 | Quién | Qué pasa al iniciar sesión |
 |---|---|
-| Empleados (`is_owner = false`) | Rechazo directo. No se emite token. Mensaje de cuenta suspendida y contacto de cobro |
+| Empleados (`is_owner = false`) | Rechazo directo. No se emite token. Mensaje de cuenta suspendida |
 | Dueño (`is_owner = true`) | Se emite un token **en modo restringido**: solo llega a la pantalla de suspensión y a la exportación de su histórico |
 
-Lo que ve el dueño: el motivo, el monto adeudado, el período que cubre, el contacto de su cobrador, y la posibilidad de descargar su histórico — ventas emitidas, cierres de caja, inventario y estados de cuenta.
+Lo que ve el dueño: el motivo, el monto adeudado, el período que cubre, y la posibilidad de descargar su histórico — ventas emitidas, cierres de caja, inventario y estados de cuenta.
 
 Lo que **no** puede hacer nadie: ninguna operación de escritura, ninguna consulta operativa, ningún otro módulo.
 
@@ -167,19 +165,19 @@ Son sugerencias, no restricciones: el superadministrador puede encender o apagar
 
 ## 6. Flujo de venta y cobro
 
-**Alta**: el vendedor elige tipo de negocio → se precargan los módulos sugeridos → ajusta lo que haga falta → asigna plan y precio pactado → queda registrado quién la vendió y quién la cobra.
+**Alta**: se elige el tipo de negocio → se precargan los módulos sugeridos → se ajusta lo que haga falta → se asigna plan y precio pactado.
 
 **Ciclo**: mensual y por adelantado. El cargo se genera al inicio del período y vence a los 5 días. Pasada esa fecha, la tienda entra en `OVERDUE` y aparece en la lista de mora.
 
-**Cobro**: el cobrador registra el pago **desde el sistema, en el momento**, con su número de recibo. Así la reactivación es inmediata y queda el corte por cobrador. Se admite captura posterior para cuando no haya señal.
+**Cobro**: se registra el pago con su número de recibo, en el momento o después. Al saldar el cargo, la reactivación es inmediata.
 
-**Suspensión**: el superadministrador revisa la lista de mora —tienda, días vencida, monto, cobrador asignado— y suspende a quien decida.
+**Suspensión**: el superadministrador revisa la lista de mora —tienda, días vencida y monto— y suspende a quien decida.
 
 ## 7. Vistas que necesita el superadministrador
 
 - **Mora**: quién debe, cuánto, desde cuándo y de quién es la ruta. Es la que dispara la suspensión y el motivo principal de todo este módulo.
 - **Estado de cuenta por tienda**: para cuando el cliente discuta si pagó.
-- **Corte por cobrador**: cuánto recaudó cada persona en un período.
+- **Recaudación del período**: cuánto entró y con qué formas de pago.
 - **Cartera**: tiendas por plan y por estado.
 
 ## 8. Cómo accede el superadministrador
@@ -194,7 +192,7 @@ El resolver de `billing` lleva `@UseGuards(GqlAuthGuard, PlatformAdminGuard)`. U
 
 Si la sesión queda restringida, el access token lleva `rst: true` y **`GqlAuthGuard` rechaza todo por defecto**, salvo los handlers marcados con `@AllowSuspended()`. La lista de excepciones es corta y explícita, de modo que un resolver nuevo queda bloqueado sin que nadie tenga que acordarse: si la restricción dependiera de marcar lo prohibido, el primer olvido dejaría operar a un cliente suspendido.
 
-Hoy la única excepción es `mySuspension`, que devuelve el motivo, el saldo, el vencimiento más antiguo y el contacto del cobrador.
+Hoy la única excepción es `mySuspension`, que devuelve el motivo, el saldo y el vencimiento más antiguo. El contacto para regularizar se escribe en el propio motivo de la suspensión.
 
 ## 9. Frontera con `store_settings`
 
@@ -219,7 +217,7 @@ Si se mezclan, el cliente termina activándose módulos que no pagó.
 Estos valores se tomaron por defecto para cerrar el modelo:
 
 1. **Ciclo mensual por adelantado**, vencimiento a 5 días.
-2. **El cobrador registra el pago desde el sistema** en el momento del cobro.
+2. **El superadministrador registra el pago** tras cobrarlo.
 3. **Límites de basic**: 1 sucursal, 3 usuarios, 500 productos.
 4. **Trial de 30 días** con el techo de full y límites pequeños.
 
@@ -229,5 +227,5 @@ Cambiarlos no altera el modelo de datos, solo los valores de los catálogos.
 
 - Precios concretos por plan.
 - Si se factura formalmente a los clientes de Nicore (los cargos de plataforma no son las ventas del negocio: son tablas distintas).
-- Rutas de cobro geográficas, si el volumen de cobradores lo justifica.
+- Personal de cobranza, si algún día el volumen exige delegar en un equipo.
 - Descuentos y promociones comerciales.

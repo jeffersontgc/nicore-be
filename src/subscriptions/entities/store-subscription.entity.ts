@@ -22,9 +22,6 @@ import { Plan } from './plan.entity';
  * Responde a la capa de **vigencia**: si la tienda puede operar hoy. `OVERDUE`
  * es informativo —la tienda sigue trabajando y aparece en la lista de mora—;
  * solo `SUSPENDED` bloquea, y lo pone a mano el superadministrador.
- *
- * `soldBy` y `collectorId` son usuarios de plataforma (`role_scope = SYSTEM`):
- * quien colocó la venta y quien pasa a cobrar. No pertenecen a la tienda.
  */
 @Entity({ name: 'store_subscriptions' })
 @Index(['status'])
@@ -118,26 +115,6 @@ export class StoreSubscription {
   @Column({ name: 'suspension_reason', type: 'text', nullable: true })
   @Field(() => String, { nullable: true })
   suspensionReason?: string;
-
-  @Column({ name: 'sold_by', type: 'bigint', nullable: true })
-  @HideField()
-  soldBy?: number;
-
-  /** Vendedor que colocó la suscripción. */
-  @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
-  @JoinColumn({ name: 'sold_by' })
-  @HideField()
-  soldByUser?: Relation<User>;
-
-  @Column({ name: 'collector_id', type: 'bigint', nullable: true })
-  @HideField()
-  collectorId?: number;
-
-  /** Cobrador asignado a la ruta de esta tienda. */
-  @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
-  @JoinColumn({ name: 'collector_id' })
-  @HideField()
-  collector?: Relation<User>;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   @Field(() => Date)

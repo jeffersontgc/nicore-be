@@ -91,15 +91,11 @@ export class SuspensionService {
              ), 0)           AS total_due,
              MIN(c.due_date) FILTER (
                WHERE c.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
-             )               AS oldest_due_date,
-             col.firstname   AS collector_firstname,
-             col.lastname    AS collector_lastname,
-             col.phone       AS collector_phone
+             )               AS oldest_due_date
         FROM store_subscriptions sub
         JOIN stores s ON s.id = sub.store_id
         JOIN plans p ON p.id = sub.plan_id
         LEFT JOIN platform_charges c ON c.subscription_id = sub.id
-        LEFT JOIN users col ON col.id = sub.collector_id
        WHERE sub.status = $2
          AND s.deleted_at IS NULL
          AND (
@@ -109,8 +105,7 @@ export class SuspensionService {
               WHERE uts.user_tenant_id = $1 AND uts.store_id = s.id
            )
          )
-       GROUP BY s.uuid, s.name, sub.suspension_reason, sub.suspended_at,
-                p.name, col.firstname, col.lastname, col.phone
+       GROUP BY s.uuid, s.name, sub.suspension_reason, sub.suspended_at, p.name
        LIMIT 1
       `,
       [userTenantId, SubscriptionStatus.SUSPENDED],
@@ -127,10 +122,6 @@ export class SuspensionService {
       suspendedAt: r.suspended_at,
       totalDue: Number(r.total_due),
       oldestDueDate: r.oldest_due_date,
-      collectorName: r.collector_firstname
-        ? `${r.collector_firstname} ${r.collector_lastname ?? ''}`.trim()
-        : null,
-      collectorPhone: r.collector_phone,
     };
   }
 }
@@ -143,9 +134,6 @@ interface SuspensionDetailRow {
   suspended_at: Date | null;
   total_due: string;
   oldest_due_date: string | null;
-  collector_firstname: string | null;
-  collector_lastname: string | null;
-  collector_phone: string | null;
 }
 
 /** Lo que ve el dueño de una tienda suspendida. */
@@ -157,6 +145,4 @@ export interface SuspensionDetail {
   suspendedAt: Date | null;
   totalDue: number;
   oldestDueDate: string | null;
-  collectorName: string | null;
-  collectorPhone: string | null;
 }

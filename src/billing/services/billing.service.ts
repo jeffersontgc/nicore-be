@@ -20,13 +20,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { PlatformCharge } from '../entities/platform-charge.entity';
 import { PlatformPayment } from '../entities/platform-payment.entity';
 import { Store } from '../../stores/entities/store.entity';
-import { User } from '../../users/entities/user.entity';
 import { FetchChargesArgs } from '../dto/fetch-charges.args';
 import { FetchOverdueArgs } from '../dto/fetch-overdue.args';
 import { RegisterPaymentInput } from '../dto/register-payment.input';
 import {
-  CollectorMethodTotal,
-  CollectorSummary,
+  CollectionMethodTotal,
+  CollectionSummary,
   OverdueStore,
   OverdueStoresPaginated,
 } from '../models/billing';
@@ -51,8 +50,6 @@ interface OverdueRow {
   plan: string;
   total_due: string;
   days_overdue: number;
-  collector_firstname: string | null;
-  collector_lastname: string | null;
   oldest_due_date: string | Date;
 }
 
@@ -69,7 +66,6 @@ export class BillingService {
     @InjectRepository(PlatformCharge)
     private readonly chargeRepo: Repository<PlatformCharge>,
     @InjectRepository(Store) private readonly storeRepo: Repository<Store>,
-    @InjectRepository(User) private readonly userRepo: Repository<User>,
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
@@ -81,29 +77,19 @@ export class BillingService {
    *
    * Todo va en una sola transacción porque las tres escrituras son la misma
    * operación de negocio: el pago, el acumulado del cargo y el estado de la
-   * suscripción. Si se aplicaran por separado y fallara la última, el cobrador
-   * habría cobrado y el cliente seguiría bloqueado.
+   * suscripción. Si se aplicaran por separado y fallara la última, se habría
+   * cobrado y el cliente seguiría bloqueado.
    *
    * Sobre la reactivación automática: suspender es una decisión manual del
    * superadministrador —conoce al cliente y sabe si es un despiste o una
-   * fuga—, pero reactivar no puede serlo. Si el cobrador cobra en la calle y
-   * la tienda sigue sin poder facturar hasta que alguien en oficina toque un
-   * botón, el cliente llama enfadado y con razón: ya pagó.
+   * fuga—, pero reactivar no puede serlo. Si se cobra en la calle y la tienda
+   * sigue sin poder facturar hasta que alguien en oficina toque un botón, el
+   * cliente llama enfadado y con razón: ya pagó.
    *
    * Solo se reactiva si la tienda **no** tiene otros cargos pendientes o
    * vencidos. Saldar el mes de marzo no borra la deuda de febrero.
    */
-  async registerPayment(
-    input: RegisterPaymentInput,
-    collectorUuid: string,
-  ): Promise<SuccessResponse> {
-    const collector = await this.userRepo.findOne({
-      where: { uuid: collectorUuid },
-    });
-    if (!collector) {
-      throw new NotFoundException(`Cobrador ${collectorUuid} no encontrado`);
-    }
-
+  async registerPayment(input: RegisterPaymentInput): Promise<SuccessResponse> {
     return this.dataSource.transaction(async (manager) => {
       const chargeRepo = manager.getRepository(PlatformCharge);
 
@@ -149,11 +135,10 @@ export class BillingService {
         currencyCode: charge.currencyCode,
         method: input.method,
         // Sin fecha explícita se asume cobro en el momento; con ella es una
-        // captura posterior, de cuando el cobrador no tuvo señal en la calle.
+        // captura posterior, de cuando no hubo señal en la calle.
         paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
         receiptNumber: input.receiptNumber,
         notes: input.notes,
-        collectedBy: collector.id,
       });
       await manager.getRepository(PlatformPayment).save(payment);
 
@@ -188,12 +173,12 @@ export class BillingService {
 
   /**
    * La lista de mora: tiendas con cargos vencidos, con días de atraso, monto
-   * adeudado, plan y cobrador asignado. Es la consulta que dispara la
-   * suspensión y el motivo principal de todo el módulo.
+   * adeudado y plan. Es la consulta que dispara la suspensión y el motivo
+   * principal de todo el módulo.
    *
    * Va en SQL crudo y no en el query builder por dos razones: la mora se mira
    * **por tienda** y no por cargo, lo que obliga a agregar varias filas de
-   * `platform_charges` en una sola; y necesita datos de cinco tablas que no
+   * `platform_charges` en una sola; y necesita datos de varias tablas que no
    * cuelgan todas de la entidad raíz. Expresado con el query builder saldría
    * una cadena de joins y `addSelect` que nadie podría leer para verificar si
    * el `SUM` está bien puesto — y aquí una suma mal puesta es cobrarle de más
@@ -205,7 +190,7 @@ export class BillingService {
    * lo pone un proceso aparte y no puede darse por sentado que ya corrió.
    */
   async findOverdue(args: FetchOverdueArgs): Promise<OverdueStoresPaginated> {
-    const { page, take, collectorUuid, minDaysOverdue, search } = args;
+    const { page, take, minDaysOverdue, search } = args;
     const skip = (page - 1) * take;
 
     const params: unknown[] = [];
@@ -216,10 +201,6 @@ export class BillingService {
       `s.deleted_at IS NULL`,
     ];
 
-    if (collectorUuid) {
-      params.push(collectorUuid);
-      conditions.push(`col.uuid = $${params.length}`);
-    }
     if (search) {
       params.push(`%${search}%`);
       conditions.push(`s.name ILIKE $${params.length}`);
@@ -236,9 +217,8 @@ export class BillingService {
         JOIN stores s ON s.id = c.store_id
         JOIN store_subscriptions sub ON sub.id = c.subscription_id
         JOIN plans p ON p.id = sub.plan_id
-        LEFT JOIN users col ON col.id = sub.collector_id
        WHERE ${conditions.join('\n         AND ')}
-       GROUP BY s.uuid, s.name, p.name, col.firstname, col.lastname
+       GROUP BY s.uuid, s.name, p.name
        ${having}
     `;
 
@@ -258,9 +238,7 @@ export class BillingService {
              p.name                              AS plan,
              SUM(c.amount - c.paid_amount)       AS total_due,
              MIN(c.due_date)                     AS oldest_due_date,
-             (CURRENT_DATE - MIN(c.due_date))::int AS days_overdue,
-             col.firstname                       AS collector_firstname,
-             col.lastname                        AS collector_lastname
+             (CURRENT_DATE - MIN(c.due_date))::int AS days_overdue
       ${fromAndWhere}
        ORDER BY days_overdue DESC, total_due DESC
        LIMIT $${params.length - 1} OFFSET $${params.length}
@@ -276,7 +254,6 @@ export class BillingService {
       // como texto por la API y cualquier suma lo concatenaría.
       totalDue: this.round(Number(r.total_due)),
       daysOverdue: r.days_overdue,
-      collectorName: this.fullName(r.collector_firstname, r.collector_lastname),
       oldestDueDate: this.asDateString(r.oldest_due_date),
     }));
 
@@ -303,7 +280,7 @@ export class BillingService {
 
     const [data, total] = await this.chargeRepo.findAndCount({
       where,
-      relations: { payments: { collector: true } },
+      relations: { payments: true },
       skip,
       take,
       order: { dueDate: 'DESC' },
@@ -318,25 +295,18 @@ export class BillingService {
   }
 
   /**
-   * Corte de un cobrador en un período: lo que hay que cuadrar contra lo que
-   * entrega. El desglose por método importa porque solo el efectivo se cuenta
-   * a mano; transferencias y cheques se concilian contra el banco.
+   * Corte de recaudación de un período: lo que hay que cuadrar contra lo que
+   * hay en mano. El desglose por método importa porque solo el efectivo se
+   * cuenta a mano; transferencias y cheques se concilian contra el banco.
    *
    * El rango se interpreta en la zona horaria del servidor e incluye el día
    * final completo: quien pide el corte "del 1 al 15" espera que lo cobrado
    * la tarde del 15 esté dentro.
    */
-  async findCollectorSummary(
-    collectorUuid: string,
+  async findCollectionSummary(
     dateFrom: string,
     dateTo: string,
-  ): Promise<CollectorSummary> {
-    const collector = await this.userRepo.findOne({
-      where: { uuid: collectorUuid },
-    });
-    if (!collector) {
-      throw new NotFoundException(`Cobrador ${collectorUuid} no encontrado`);
-    }
+  ): Promise<CollectionSummary> {
     if (dateTo < dateFrom) {
       throw new BadRequestException(
         'La fecha final no puede ser anterior a la inicial',
@@ -349,24 +319,21 @@ export class BillingService {
              COUNT(*)::int          AS payment_count,
              COALESCE(SUM(amount), 0) AS total
         FROM platform_payments
-       WHERE collected_by = $1
-         AND paid_at >= $2::date
-         AND paid_at < ($3::date + INTERVAL '1 day')
+       WHERE paid_at >= $1::date
+         AND paid_at < ($2::date + INTERVAL '1 day')
        GROUP BY method
        ORDER BY method
       `,
-      [collector.id, dateFrom, dateTo],
+      [dateFrom, dateTo],
     );
 
-    const byMethod: CollectorMethodTotal[] = rows.map((r) => ({
+    const byMethod: CollectionMethodTotal[] = rows.map((r) => ({
       method: r.method,
       total: this.round(Number(r.total)),
       paymentCount: r.payment_count,
     }));
 
     return {
-      collectorUuid,
-      collectorName: this.fullName(collector.firstname, collector.lastname),
       dateFrom,
       dateTo,
       totalCollected: this.round(byMethod.reduce((sum, m) => sum + m.total, 0)),
@@ -379,7 +346,7 @@ export class BillingService {
   async findOne(uuid: string): Promise<PlatformCharge> {
     const charge = await this.chargeRepo.findOne({
       where: { uuid },
-      relations: { store: true, payments: { collector: true } },
+      relations: { store: true, payments: true },
     });
     if (!charge) throw new NotFoundException(`Cargo ${uuid} no encontrado`);
     return this.toChargeView(charge);
@@ -470,14 +437,6 @@ export class BillingService {
       nextPage: page + 1 > lastPage ? null : page + 1,
       lastPage,
     };
-  }
-
-  private fullName(
-    firstname?: string | null,
-    lastname?: string | null,
-  ): string | null {
-    const name = `${firstname ?? ''} ${lastname ?? ''}`.trim();
-    return name === '' ? null : name;
   }
 
   /** Las columnas `date` pueden llegar como Date según el driver. */

@@ -11,7 +11,6 @@ import {
 } from 'typeorm';
 
 import { PlatformPaymentMethod } from '../../utils/enums';
-import { User } from '../../users/entities/user.entity';
 import { PlatformCharge } from './platform-charge.entity';
 
 /**
@@ -21,14 +20,10 @@ import { PlatformCharge } from './platform-charge.entity';
  * el cliente abona una parte. Por eso el saldo vive en el cargo y aquí solo
  * se apunta lo que entró.
  *
- * `collected_by` es obligatorio y sin él no hay corte por cobrador, que es la
- * otra mitad del control: saber cuánto recaudó cada persona.
- *
  * La tabla solo tiene `created_at`: un cobro no se edita. Si se registró mal,
  * se corrige con otro movimiento, no reescribiendo el histórico.
  */
 @Entity({ name: 'platform_payments' })
-@Index(['collectedBy'])
 @Index(['paidAt'])
 @ObjectType()
 export class PlatformPayment {
@@ -95,16 +90,6 @@ export class PlatformPayment {
   @Column({ type: 'text', nullable: true })
   @Field(() => String, { nullable: true })
   notes?: string;
-
-  @Column({ name: 'collected_by', type: 'bigint' })
-  @HideField()
-  collectedBy: number;
-
-  /** El cobrador. Base del corte por persona. */
-  @ManyToOne(() => User, { onDelete: 'RESTRICT' })
-  @JoinColumn({ name: 'collected_by' })
-  @Field(() => User)
-  collector: Relation<User>;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   @Field(() => Date)

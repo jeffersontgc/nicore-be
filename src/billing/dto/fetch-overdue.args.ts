@@ -1,5 +1,5 @@
 import { ArgsType, Field, Int } from '@nestjs/graphql';
-import { IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsOptional, IsString, Min } from 'class-validator';
 
 /** Filtros de la lista de mora. */
 @ArgsType()
@@ -11,12 +11,6 @@ export class FetchOverdueArgs {
   @Min(1)
   @Field(() => Int, { defaultValue: 20 })
   take: number = 20;
-
-  /** Acota la lista a la ruta de un cobrador. */
-  @IsOptional()
-  @IsUUID()
-  @Field(() => String, { nullable: true })
-  collectorUuid?: string;
 
   /**
    * Días mínimos de atraso. Sirve para separar el despiste de la fuga: a los

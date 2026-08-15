@@ -2,8 +2,7 @@ import { ObjectType, Field, Float } from '@nestjs/graphql';
 
 /**
  * Lo único que ve el dueño de una tienda suspendida, junto con la exportación
- * de su histórico. Incluye el contacto de cobro para que pueda regularizar sin
- * tener que buscarlo por su cuenta.
+ * de su histórico: el motivo, desde cuándo y cuánto debe.
  */
 @ObjectType()
 export class SuspensionDetailModel {
@@ -19,7 +18,4 @@ export class SuspensionDetailModel {
 
   /** Vencimiento del cargo más antiguo sin pagar. */
   @Field(() => String, { nullable: true }) oldestDueDate: string | null;
-
-  @Field(() => String, { nullable: true }) collectorName: string | null;
-  @Field(() => String, { nullable: true }) collectorPhone: string | null;
 }

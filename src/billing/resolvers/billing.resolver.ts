@@ -4,7 +4,7 @@ import { UseGuards } from '@nestjs/common';
 import { PlatformCharge } from '../entities/platform-charge.entity';
 import { BillingService } from '../services/billing.service';
 import {
-  CollectorSummary,
+  CollectionSummary,
   OverdueStoresPaginated,
   PlatformChargesPaginated,
 } from '../models/billing';
@@ -14,8 +14,6 @@ import { RegisterPaymentInput } from '../dto/register-payment.input';
 import { SuccessResponse } from '../../utils/models/success';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
 import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard';
-import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
 
 /**
  * Cobranza presencial. Es **administración de plataforma**, no consulta de
@@ -36,7 +34,7 @@ export class BillingResolver {
 
   // ─── Consultas ──────────────────────────────────────────────────────────────
 
-  /** Lista de mora: quién debe, cuánto, desde cuándo y de quién es la ruta. */
+  /** Lista de mora: quién debe, cuánto y desde cuándo. */
   @Query(() => OverdueStoresPaginated, { name: 'overdueStores' })
   findOverdue(@Args() args: FetchOverdueArgs) {
     return this.billingService.findOverdue(args);
@@ -57,32 +55,22 @@ export class BillingResolver {
     return this.billingService.findOne(uuid);
   }
 
-  /** Corte por cobrador: cuánto recaudó una persona en un período. */
-  @Query(() => CollectorSummary, { name: 'collectorSummary' })
-  findCollectorSummary(
-    @Args('collectorUuid', { type: () => String }) collectorUuid: string,
+  /** Corte de recaudación: cuánto entró en un período y por qué método. */
+  @Query(() => CollectionSummary, { name: 'collectionSummary' })
+  findCollectionSummary(
     @Args('dateFrom', { type: () => String }) dateFrom: string,
     @Args('dateTo', { type: () => String }) dateTo: string,
   ) {
-    return this.billingService.findCollectorSummary(
-      collectorUuid,
-      dateFrom,
-      dateTo,
-    );
+    return this.billingService.findCollectionSummary(dateFrom, dateTo);
   }
 
   // ─── Registro ───────────────────────────────────────────────────────────────
 
-  /**
-   * El cobrador es siempre el usuario autenticado, nunca un argumento: el
-   * corte por persona solo sirve si nadie puede registrar cobros a nombre de
-   * otro.
-   */
+  /** Registra un cobro contra un cargo de plataforma. */
   @Mutation(() => SuccessResponse)
   registerPlatformPayment(
-    @CurrentUser() user: ValidatedUser,
     @Args('input') input: RegisterPaymentInput,
   ): Promise<SuccessResponse> {
-    return this.billingService.registerPayment(input, user.uuid);
+    return this.billingService.registerPayment(input);
   }
 }

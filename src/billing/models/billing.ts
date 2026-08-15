@@ -19,7 +19,7 @@ export class PlatformChargesPaginated {
  * No es la entidad `PlatformCharge` porque la mora se mira **por tienda**, no
  * por cargo: una tienda con tres meses sin pagar es un problema, no tres. La
  * fila agrega todos sus cargos vencidos y trae lo que hace falta para decidir
- * sin abrir otra pantalla — cuánto debe, desde cuándo y de quién es la ruta.
+ * sin abrir otra pantalla — cuánto debe y desde cuándo.
  */
 @ObjectType()
 export class OverdueStore {
@@ -34,9 +34,6 @@ export class OverdueStore {
 
   /** Días transcurridos desde el vencimiento más antiguo sin saldar. */
   @Field(() => Int) daysOverdue: number;
-
-  /** Cobrador asignado a la tienda. Nulo si no se le asignó ninguno. */
-  @Field(() => String, { nullable: true }) collectorName: string | null;
 
   /** Vencimiento más antiguo sin saldar. */
   @Field(() => String) oldestDueDate: string;
@@ -54,27 +51,24 @@ export class OverdueStoresPaginated {
 
 /** Cuánto entró por cada forma de cobro en el corte. */
 @ObjectType()
-export class CollectorMethodTotal {
+export class CollectionMethodTotal {
   @Field(() => PlatformPaymentMethod) method: PlatformPaymentMethod;
   @Field(() => Float) total: number;
   @Field(() => Int) paymentCount: number;
 }
 
 /**
- * Corte de un cobrador en un período: lo que hay que cuadrar contra el
- * efectivo que entrega. El desglose por método importa porque solo el
- * efectivo se cuenta a mano; transferencias y cheques se concilian aparte.
+ * Corte de recaudación de un período: lo que hay que cuadrar contra el
+ * efectivo en mano. El desglose por método importa porque solo el efectivo se
+ * cuenta a mano; transferencias y cheques se concilian contra el banco.
  */
 @ObjectType()
-export class CollectorSummary {
-  @Field(() => String) collectorUuid: string;
-  @Field(() => String, { nullable: true }) collectorName: string | null;
-
+export class CollectionSummary {
   @Field(() => String) dateFrom: string;
   @Field(() => String) dateTo: string;
 
   @Field(() => Float) totalCollected: number;
   @Field(() => Int) paymentCount: number;
 
-  @Field(() => [CollectorMethodTotal]) byMethod: CollectorMethodTotal[];
+  @Field(() => [CollectionMethodTotal]) byMethod: CollectionMethodTotal[];
 }
