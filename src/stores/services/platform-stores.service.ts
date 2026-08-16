@@ -1,0 +1,446 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, EntityManager } from 'typeorm';
+import * as bcrypt from 'bcrypt';
+import { v4 as uuidv4 } from 'uuid';
+
+import { ROLE, RolesService } from '../../roles/services/roles.service';
+import { User } from '../../users/entities/user.entity';
+import { UserTenant } from '../../users/entities/user-tenant.entity';
+import { Plan } from '../../subscriptions/entities/plan.entity';
+import { StoreSubscription } from '../../subscriptions/entities/store-subscription.entity';
+import { StoreModule as StoreModuleEntity } from '../../subscriptions/entities/store-module.entity';
+import { BusinessTypeModule } from '../../subscriptions/entities/business-type-module.entity';
+import { SuccessResponse } from '../../utils/models/success';
+import {
+  StoreStatus,
+  SubscriptionStatus,
+  UserStatus,
+  UserTenantStatus,
+} from '../../utils/enums';
+import { BusinessType } from '../entities/business-type.entity';
+import { Store } from '../entities/store.entity';
+import { StoreBranch } from '../entities/store-branch.entity';
+import { StoreSetting } from '../entities/store-setting.entity';
+import { CreateStoreInput } from '../dto/create-store.input';
+import { FetchPlatformStoresArgs } from '../dto/fetch-platform-stores.args';
+import {
+  PlatformStoreRow,
+  PlatformStoresPaginated,
+} from '../models/platform-stores';
+
+const BCRYPT_ROUNDS = 12;
+
+/** Forma cruda de una fila del listado, tal como vuelve de Postgres. */
+interface StoreRow {
+  uuid: string;
+  name: string;
+  legal_name: string | null;
+  tax_id: string | null;
+  phone: string | null;
+  status: StoreStatus;
+  business_type_name: string;
+  business_type_code: string;
+  owner_name: string;
+  owner_email: string;
+  plan_code: string | null;
+  plan_name: string | null;
+  subscription_status: SubscriptionStatus | null;
+  monthly_price: string | null;
+  trial_ends_at: string | null;
+  branch_count: string;
+  overdue_amount: string | null;
+  created_at: string;
+}
+
+/**
+ * Tiendas vistas desde la plataforma: el cliente de Nicore, no el negocio.
+ *
+ * Va aparte de `StoresService` porque responde a otra pregunta. Aquel acota por
+ * `TenantScope` —"las tiendas de esta membresía"— y este las mira todas. Meter
+ * las dos cosas en un servicio obligaría a un `if (esSuperadmin)` dentro del
+ * aislamiento multi-tenant, que es justo la condición que un día falla abierta
+ * y expone todos los negocios a la vez (docs/plans-and-billing.md, sección 8).
+ */
+@Injectable()
+export class PlatformStoresService {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly rolesService: RolesService,
+  ) {}
+
+  /**
+   * Listado paginado con búsqueda y filtros.
+   *
+   * Va en SQL y no con el repositorio porque cada fila cruza cinco tablas
+   * —tienda, giro, dueño, suscripción y sus cargos vencidos— y el listado del
+   * console las muestra todas. Resuelto con `relations` serían cuatro consultas
+   * por fila; así es una, y el `LEFT JOIN LATERAL` de la deuda se agrupa sin
+   * multiplicar filas.
+   *
+   * Los `LEFT JOIN` no son casuales: una tienda recién dada de alta puede no
+   * tener suscripción todavía, y con `INNER` desaparecería del listado justo
+   * cuando hay que ir a cobrarle.
+   */
+  async findAll(
+    args: FetchPlatformStoresArgs,
+  ): Promise<PlatformStoresPaginated> {
+    const { page, take, search, status, subscriptionStatus, planCode } = args;
+    const skip = (page - 1) * take;
+
+    const params: unknown[] = [];
+    const conditions: string[] = ['s.deleted_at IS NULL'];
+
+    if (search) {
+      params.push(`%${search}%`);
+      const p = `$${params.length}`;
+      // El correo del dueño entra en la búsqueda porque es lo único que el
+      // cliente sabe decir cuando llama: el nombre de su tienda lo escribimos
+      // nosotros y casi nunca coincide letra por letra.
+      conditions.push(
+        `(s.name ILIKE ${p} OR s.legal_name ILIKE ${p} OR u.email ILIKE ${p})`,
+      );
+    }
+
+    if (status) {
+      params.push(status);
+      conditions.push(`s.status = $${params.length}`);
+    }
+
+    if (subscriptionStatus) {
+      params.push(subscriptionStatus);
+      conditions.push(`sub.status = $${params.length}`);
+    }
+
+    if (planCode) {
+      params.push(planCode);
+      conditions.push(`p.code = $${params.length}`);
+    }
+
+    if (args.businessTypeUuid) {
+      params.push(args.businessTypeUuid);
+      conditions.push(`bt.uuid = $${params.length}`);
+    }
+
+    // Los joins base van aparte del `WHERE` porque el conteo no necesita las
+    // subconsultas laterales —contar tiendas no requiere saber cuántas
+    // sucursales tiene cada una— y cargarlas ahí sería trabajo tirado.
+    const joins = `
+        FROM stores s
+        JOIN business_types bt ON bt.id = s.business_type_id
+        JOIN users_tenants ut ON ut.id = s.user_tenant_id
+        JOIN users u ON u.id = ut.user_id
+        LEFT JOIN store_subscriptions sub ON sub.store_id = s.id
+        LEFT JOIN plans p ON p.id = sub.plan_id`;
+
+    const where = `WHERE ${conditions.join('\n         AND ')}`;
+
+    const countRows: { total: string }[] = await this.dataSource.query(
+      `SELECT COUNT(*)::bigint AS total ${joins} ${where}`,
+      params,
+    );
+    const total = Number(countRows[0]?.total ?? 0);
+
+    params.push(take, skip);
+
+    const rows: StoreRow[] = await this.dataSource.query(
+      `
+      SELECT s.uuid,
+             s.name,
+             s.legal_name,
+             s.tax_id,
+             s.phone,
+             s.status,
+             bt.name                                   AS business_type_name,
+             bt.code                                   AS business_type_code,
+             TRIM(u.firstname || ' ' || u.lastname)    AS owner_name,
+             u.email                                   AS owner_email,
+             p.code                                    AS plan_code,
+             p.name                                    AS plan_name,
+             sub.status                                AS subscription_status,
+             COALESCE(sub.agreed_price, p.reference_price) AS monthly_price,
+             sub.trial_ends_at,
+             COALESCE(br.total, 0)                     AS branch_count,
+             COALESCE(deuda.monto, 0)                  AS overdue_amount,
+             s.created_at
+        ${joins}
+        -- Subconsultas laterales y no JOIN directo: unir sucursales y cargos a
+        -- la vez multiplicaría las filas y tanto el conteo como el saldo
+        -- saldrían inflados.
+        LEFT JOIN LATERAL (
+          SELECT COUNT(*)::int AS total
+            FROM store_branches b
+           WHERE b.store_id = s.id AND b.deleted_at IS NULL
+        ) br ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(SUM(c.amount - c.paid_amount), 0) AS monto
+            FROM platform_charges c
+           WHERE c.store_id = s.id
+             AND c.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
+             AND c.due_date < CURRENT_DATE
+        ) deuda ON TRUE
+        ${where}
+       ORDER BY s.created_at DESC
+       LIMIT $${params.length - 1} OFFSET $${params.length}
+      `,
+      params,
+    );
+
+    const lastPage = Math.ceil(total / take) || 1;
+
+    return {
+      data: rows.map((r) => this.toRow(r)),
+      total,
+      currentPage: page,
+      prevPage: page - 1 < 1 ? null : page - 1,
+      nextPage: page + 1 > lastPage ? null : page + 1,
+      lastPage,
+    };
+  }
+
+  /** Detalle de una tienda. Misma forma que el listado, una sola fila. */
+  async findOne(uuid: string): Promise<PlatformStoreRow> {
+    const rows: StoreRow[] = await this.dataSource.query(
+      `
+      SELECT s.uuid,
+             s.name,
+             s.legal_name,
+             s.tax_id,
+             s.phone,
+             s.status,
+             bt.name                                   AS business_type_name,
+             bt.code                                   AS business_type_code,
+             TRIM(u.firstname || ' ' || u.lastname)    AS owner_name,
+             u.email                                   AS owner_email,
+             p.code                                    AS plan_code,
+             p.name                                    AS plan_name,
+             sub.status                                AS subscription_status,
+             COALESCE(sub.agreed_price, p.reference_price) AS monthly_price,
+             sub.trial_ends_at,
+             (SELECT COUNT(*)::int FROM store_branches b
+               WHERE b.store_id = s.id AND b.deleted_at IS NULL) AS branch_count,
+             (SELECT COALESCE(SUM(c.amount - c.paid_amount), 0)
+                FROM platform_charges c
+               WHERE c.store_id = s.id
+                 AND c.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
+                 AND c.due_date < CURRENT_DATE)          AS overdue_amount,
+             s.created_at
+        FROM stores s
+        JOIN business_types bt ON bt.id = s.business_type_id
+        JOIN users_tenants ut ON ut.id = s.user_tenant_id
+        JOIN users u ON u.id = ut.user_id
+        LEFT JOIN store_subscriptions sub ON sub.store_id = s.id
+        LEFT JOIN plans p ON p.id = sub.plan_id
+       WHERE s.uuid = $1 AND s.deleted_at IS NULL
+      `,
+      [uuid],
+    );
+
+    const row = rows[0];
+    if (!row) throw new NotFoundException(`Tienda ${uuid} no encontrada`);
+    return this.toRow(row);
+  }
+
+  /**
+   * Da de alta una tienda completa: dueño, tienda, sucursal, ajustes,
+   * suscripción y los módulos de su giro.
+   *
+   * Todo en **una transacción**, y no por prolijidad: una tienda sin sucursal
+   * no puede abrir caja, y una sin suscripción no aparece en cobranza. Si el
+   * alta se partiera y fallara a mitad, quedaría una cuenta que el cliente ve
+   * pero no puede usar, y nadie se entera hasta que llama.
+   */
+  async create(
+    input: CreateStoreInput,
+    createdByUserId: number,
+  ): Promise<SuccessResponse> {
+    const email = input.ownerEmail.toLowerCase();
+
+    return this.dataSource.transaction(async (manager) => {
+      const existing = await manager.getRepository(User).findOne({
+        where: { email },
+        withDeleted: true,
+      });
+      if (existing) {
+        throw new ConflictException('El correo del dueño ya está registrado');
+      }
+
+      const businessType = await manager.getRepository(BusinessType).findOne({
+        where: { uuid: input.businessTypeUuid },
+      });
+      if (!businessType) {
+        throw new NotFoundException(
+          `Tipo de negocio ${input.businessTypeUuid} no encontrado`,
+        );
+      }
+
+      const plan = await manager
+        .getRepository(Plan)
+        .findOne({ where: { code: input.planCode, isActive: true } });
+      if (!plan) {
+        throw new NotFoundException(`Plan ${input.planCode} no encontrado`);
+      }
+
+      const role = await this.rolesService.findStoreRole(manager, ROLE.OWNER);
+
+      const user = await manager.getRepository(User).save(
+        manager.getRepository(User).create({
+          uuid: uuidv4(),
+          firstname: input.ownerFirstname,
+          lastname: input.ownerLastname,
+          email,
+          passwordHash: await bcrypt.hash(input.ownerPassword, BCRYPT_ROUNDS),
+          phone: input.ownerPhone,
+          status: UserStatus.ACTIVE,
+        }),
+      );
+
+      const tenant = await manager.getRepository(UserTenant).save(
+        manager.getRepository(UserTenant).create({
+          uuid: uuidv4(),
+          userId: user.id,
+          roleId: role.id,
+          isOwner: true,
+          status: UserTenantStatus.ACTIVE,
+          joinedAt: new Date(),
+          createdBy: createdByUserId,
+        }),
+      );
+
+      const store = await manager.getRepository(Store).save(
+        manager.getRepository(Store).create({
+          uuid: uuidv4(),
+          userTenantId: tenant.id,
+          businessTypeId: businessType.id,
+          name: input.name,
+          legalName: input.legalName,
+          taxId: input.taxId,
+          email: input.email,
+          phone: input.phone,
+          address: input.address,
+          status: StoreStatus.ACTIVE,
+        }),
+      );
+
+      // Sin sucursal no hay dónde abrir caja ni a dónde asignar existencias.
+      await manager.getRepository(StoreBranch).save(
+        manager.getRepository(StoreBranch).create({
+          uuid: uuidv4(),
+          storeId: store.id,
+          name: input.branchName?.trim() || 'Principal',
+          code: 'PRINCIPAL',
+          address: input.address,
+          phone: input.phone,
+          isMain: true,
+        }),
+      );
+
+      // La fila de ajustes se crea con los valores por defecto de la entidad:
+      // sin IVA y sin fiado, que es lo que corresponde a la mayoría de los
+      // giros. El dueño los enciende cuando toque (docs/taxes.md).
+      await manager.getRepository(StoreSetting).save(
+        manager.getRepository(StoreSetting).create({
+          uuid: uuidv4(),
+          storeId: store.id,
+        }),
+      );
+
+      const trialDays = input.trialDays ?? plan.trialDays ?? 0;
+      const trialEndsAt =
+        trialDays > 0
+          ? new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000)
+          : null;
+
+      await manager.getRepository(StoreSubscription).save(
+        manager.getRepository(StoreSubscription).create({
+          uuid: uuidv4(),
+          storeId: store.id,
+          planId: plan.id,
+          status:
+            trialDays > 0
+              ? SubscriptionStatus.TRIAL
+              : SubscriptionStatus.ACTIVE,
+          trialEndsAt: trialEndsAt ?? undefined,
+          agreedPrice: input.agreedPrice ?? undefined,
+        }),
+      );
+
+      await this.seedModulesFromBusinessType(
+        manager,
+        store.id,
+        businessType.id,
+        createdByUserId,
+      );
+
+      return {
+        status: 'ok',
+        uuid: store.uuid,
+        message: `Tienda ${store.name} creada`,
+      };
+    });
+  }
+
+  /**
+   * Precarga los módulos sugeridos del giro.
+   *
+   * Es una copia y no una referencia viva a propósito: si mañana se le añade
+   * un módulo a la plantilla de "ferretería", las ferreterías que ya se
+   * vendieron no deberían estrenarlo solas. Lo que se le vendió a cada tienda
+   * queda escrito en su fila (docs/plans-and-billing.md, sección 9).
+   */
+  private async seedModulesFromBusinessType(
+    manager: EntityManager,
+    storeId: number,
+    businessTypeId: number,
+    updatedBy: number,
+  ): Promise<void> {
+    const plantilla = await manager.getRepository(BusinessTypeModule).find({
+      where: { businessTypeId },
+    });
+
+    if (plantilla.length === 0) return;
+
+    await manager.getRepository(StoreModuleEntity).save(
+      plantilla.map((fila) =>
+        manager.getRepository(StoreModuleEntity).create({
+          storeId,
+          moduleId: fila.moduleId,
+          isEnabled: true,
+          updatedBy,
+        }),
+      ),
+    );
+  }
+
+  /**
+   * Postgres devuelve `numeric` y `bigint` como cadena para no perder
+   * precisión; el esquema los declara `Float` e `Int`. Sin esta conversión
+   * GraphQL devuelve `"18750.00"` y el front lo suma como texto.
+   */
+  private toRow(r: StoreRow): PlatformStoreRow {
+    return {
+      uuid: r.uuid,
+      name: r.name,
+      legalName: r.legal_name,
+      taxId: r.tax_id,
+      phone: r.phone,
+      status: r.status,
+      businessTypeName: r.business_type_name,
+      businessTypeCode: r.business_type_code,
+      ownerName: r.owner_name,
+      ownerEmail: r.owner_email,
+      planCode: r.plan_code,
+      planName: r.plan_name,
+      subscriptionStatus: r.subscription_status,
+      monthlyPrice: r.monthly_price === null ? null : Number(r.monthly_price),
+      trialEndsAt: r.trial_ends_at,
+      branchCount: Number(r.branch_count),
+      overdueAmount: Number(r.overdue_amount ?? 0),
+      createdAt: r.created_at,
+    };
+  }
+}

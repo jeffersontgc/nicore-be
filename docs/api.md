@@ -99,6 +99,32 @@ Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
 |---|---|
 | billing | `overdueStores` (paginado), `storeCharges(storeUuid)`, `platformCharge(uuid)`, `collectionSummary(dateFrom, dateTo)` |
 | dashboards | `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding` |
+| stores | `platformStores` (paginado, con filtros), `platformStore(uuid)`, `createStore` |
+
+### El listado de tiendas del console
+
+`platformStores` es la consulta del módulo de tiendas del console. Devuelve
+`PlatformStoreRow`, un modelo propio y no la entidad `Store`, porque lo que el
+superadministrador mira no es una tienda: es una tienda **con su plan, su
+estado de cobro, su deuda vencida y cuántas sucursales tiene**. Devolver la
+entidad obligaría a pedir cuatro relaciones por fila.
+
+Filtros, todos opcionales y combinables:
+
+| Argumento | Para |
+|---|---|
+| `search` | Nombre, razón social y **correo del dueño** — que es lo único que el cliente sabe decir cuando llama |
+| `status` | Estado operativo de la tienda |
+| `subscriptionStatus` | Estado comercial: de aquí salen mora y trials |
+| `planCode` | `TRIAL`, `BASIC`, `FULL` |
+| `businessTypeUuid` | Giro del negocio |
+
+`take` tiene techo de 100. Sin él, un `take: 100000` obliga a materializar la
+tabla entera y basta una petición para tumbar el panel.
+
+Se resuelve en **una sola consulta**: los joins van por índice y las dos
+subconsultas laterales —sucursales y saldo vencido— se agrupan sin multiplicar
+filas. Unir ambas con `JOIN` directo inflaría el conteo y el saldo.
 
 ## Mutaciones
 
@@ -110,6 +136,20 @@ Además de las de autenticación, existen cuatro:
 | `createSeller` | users | + `TenantGuard`, `StoreOwnerGuard` | Alta de vendedor con su ficha de empleado, en una transacción |
 | `registerExchangeRate` | exchange-rates | `GqlAuthGuard` | Registra o corrige una tasa. Idempotente por par, fecha y fuente |
 | `registerPlatformPayment` | billing | + `PlatformAdminGuard` | Cobro de plataforma. Admite parciales y reactiva al saldar |
+| `createStore` | stores | + `PlatformAdminGuard` | Alta completa de una tienda, en una transacción |
+
+`createStore` crea **seis cosas de una vez**: la cuenta del dueño, su membresía
+`OWNER`, la tienda, su sucursal principal, la fila de ajustes y la suscripción
+con el plan y el precio pactado; y precarga los módulos del giro.
+
+Va en una sola transacción porque una tienda sin sucursal no puede abrir caja y
+una sin suscripción no aparece en cobranza: si el alta se partiera y fallara a
+mitad, quedaría una cuenta que el cliente ve pero no puede usar, y nadie se
+entera hasta que llama.
+
+Los módulos se **copian** de la plantilla del giro, no se referencian: si mañana
+se le añade un módulo a la plantilla de "ferretería", las ferreterías ya
+vendidas no deberían estrenarlo solas.
 
 ### Ejemplo
 
@@ -177,9 +217,9 @@ query {
 
 **Ninguna mutación de la operación de tienda**: crear una venta, abrir o cerrar caja, mover inventario, registrar una compra, fiar o abonar, emitir una notificación. Las entidades y las lecturas están listas; la escritura se construye junto al frontend.
 
-Del lado de plataforma faltan dos huecos que condicionan al resto:
+Del lado de plataforma:
 
-- **No hay forma de dar de alta una tienda.** `register` crea usuario y membresía, nada más.
 - **Nada genera los cargos del período.** `platform_charges` se llena a mano, así que mora, cobranza y recaudación se ven vacías aunque funcionen.
+- **No hay mutaciones de administración de la suscripción**: cambiar de plan, encender módulos, ajustar topes o suspender siguen haciéndose por base de datos. `createStore` cubre el alta, no el ciclo posterior.
 
 Tampoco hay guard de roles y permisos: el alcance responde "de qué negocio son estos datos", pero no todavía "qué puede hacer esta persona dentro de su negocio".

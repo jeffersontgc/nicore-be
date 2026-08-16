@@ -34,8 +34,13 @@ Tres roles sembrados por migración: `SYSTEM` (plataforma), `OWNER` y `SELLER` (
 
 ### `stores`
 Entidades: `BusinessType`, `Store`, `StoreBranch`, `StoreSetting`, `BranchSetting`, `DocumentSequence`.
-Queries: `stores` (paginado), `store`, `businessTypes`, `storeBranches`.
+Queries de tienda: `stores` (paginado), `store`, `businessTypes`, `storeBranches`.
+Queries de plataforma: `platformStores` (paginado, con filtros), `platformStore`. Mutación: `createStore`.
 `DocumentSequence` gobierna la numeración de cotizaciones, órdenes, recibos, facturas y notas de crédito por tienda o sucursal.
+
+**Dos resolvers sobre la misma tabla, a propósito.** `StoresResolver` acota por `TenantScope` y responde "mis tiendas"; `PlatformStoresResolver` va detrás de `PlatformAdminGuard` y responde "todas las tiendas". Unirlos obligaría a un `if (esSuperadmin)` dentro del aislamiento multi-tenant, que es justo la condición que un día falla abierta y expone todos los negocios a la vez.
+
+`createStore` es el alta completa —dueño, tienda, sucursal, ajustes, suscripción y módulos del giro— en una transacción. Detalle en [api.md](./api.md#mutaciones).
 
 ### `employees`
 14 entidades: `Employee`, `EmployeeUser`, `EmployeeBranch`, `Department`, `Position`, `EmployeePosition`, `EmployeeContract`, `EmployeeCompensation`, `EmployeeSchedule`, `EmployeeAttendance`, `EmployeeLeaveType`, `EmployeeLeave`, `EmployeeDocument`, `EmployeeStatusHistory`.
