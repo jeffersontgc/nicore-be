@@ -47,18 +47,27 @@ src/
 ├── config/index.ts          Configuración tipada (registerAs)
 ├── database/
 │   ├── database.module.ts   Conexión TypeORM
-│   └── migrations/          Migraciones SQL versionadas
-├── common/filters/          Filtro global de excepciones (REST)
+│   ├── migrations/          Migraciones SQL versionadas
+│   └── seeds/               Semillas que llevan credenciales (yarn seed:system)
+├── common/
+│   ├── filters/             Filtro global de excepciones (REST)
+│   └── tenant/              Guard, decorador y alcance multi-tenant
 ├── utils/
 │   ├── enums.ts             Los 67 enums del dominio + registerEnumType
 │   └── models/success.ts    SuccessResponse — retorno universal de mutaciones
 ├── realtime/                Gateway socket.io
-├── auth/                    Autenticación (ver docs/auth.md)
-└── <21 módulos de dominio>/ users, roles, stores, employees, products, customers,
-                             sales, cash-registers, inventory, suppliers, purchases,
-                             commissions, accounting, expenses,
-                             attachments, notifications, audit, deliveries
+├── auth/                    Autenticación y guards (ver docs/auth.md)
+└── <22 módulos de dominio>/ users, roles, stores, employees, products, customers,
+                             suppliers, sales, cash-registers, inventory, purchases,
+                             deliveries, accounting, expenses, commissions,
+                             exchange-rates, subscriptions, billing, dashboards,
+                             notifications, audit, attachments
 ```
+
+`common/tenant/` es la pieza que sostiene el aislamiento: `TenantGuard` verifica
+la tienda pedida contra la membresía del token y `@Tenant()` entrega el
+`TenantScope` ya verificado al resolver. Está en `common/` y no en un módulo de
+dominio porque lo usan todos. Ver [multi-tenant.md](./multi-tenant.md).
 
 Cada módulo de dominio sigue exactamente la misma estructura, descrita en [standards.md](./standards.md):
 
@@ -80,13 +89,15 @@ Cada módulo de dominio sigue exactamente la misma estructura, descrita en [stan
 
 **Sin naming strategy: cada columna declara su nombre.** `@Column({ name: 'store_id' })`. Es más verboso pero el mapeo entre entidad y tabla queda explícito y no depende de una convención implícita que rompa al renombrar.
 
-**Las entidades foráneas se registran en `forFeature`, no se importa el módulo dueño.** Con ~140 entidades interconectadas, importar módulos entre sí produciría ciclos. Registrar la entidad ajena directamente da acceso al repositorio sin acoplar los módulos.
+**Las entidades foráneas se registran en `forFeature`, no se importa el módulo dueño.** Con 141 entidades interconectadas, importar módulos entre sí produciría ciclos. Registrar la entidad ajena directamente da acceso al repositorio sin acoplar los módulos.
 
 **Toda mutación devuelve `SuccessResponse`.** Forma estable `{ status, uuid?, message? }` en todo el API, en lugar de que cada mutación devuelva una forma distinta.
 
 **El esquema se gestiona con migraciones, nunca con `synchronize`.** La migración inicial contiene el DDL completo del diagrama.
 
-**Sin lógica de negocio todavía.** Por diseño de esta primera fase, los servicios de los módulos de dominio contienen solo consultas de lectura (`findAll` paginado, `findOne`). Las entidades, relaciones y configuración están completas; la lógica se construye encima.
+**La operación de tienda todavía no escribe.** Los servicios de ventas, inventario, compras, caja y demás módulos operativos contienen solo consultas de lectura (`findAll` paginado, `findOne`): sus entidades, relaciones y configuración están completas, y las mutaciones se construyen encima junto al frontend.
+
+No es que no haya lógica de negocio en el proyecto — `auth`, `subscriptions`, `billing`, `exchange-rates` y `dashboards` están implementados de extremo a extremo. Lo que falta es la escritura del punto de venta.
 
 ## Módulos transversales
 

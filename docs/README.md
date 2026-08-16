@@ -5,7 +5,7 @@
 | [architecture.md](./architecture.md) | Stack, organización del código, flujo de una petición y decisiones de diseño |
 | [standards.md](./standards.md) | **Especificación normativa** para construir módulos: plantillas de entidad, DTO, servicio, resolver y módulo |
 | [database.md](./database.md) | Esquema, migraciones, convenciones de mapeo y modelo multi-tenant |
-| [entity-map.md](./entity-map.md) | Mapa canónico tabla → módulo → clase → archivo (135 entidades) |
+| [entity-map.md](./entity-map.md) | Mapa canónico tabla → módulo → clase → archivo (141 entidades) |
 | [auth.md](./auth.md) | Autenticación JWT, sesiones, rotación de tokens, guards y decoradores |
 | [multi-tenant.md](./multi-tenant.md) | Aislamiento por tienda: cómo se autoriza y se acota cada consulta |
 | [plans-and-billing.md](./plans-and-billing.md) | Planes, visibilidad de módulos por tipo de negocio, suspensión y cobranza presencial |
@@ -15,10 +15,11 @@
 | [taxes.md](./taxes.md) | IVA: interruptor por tienda, precio inclusivo y la mezcla de exentos y gravados |
 | [barcodes.md](./barcodes.md) | Códigos de barras: varios por variante, el escaneo y qué se dejó fuera |
 | [store-credit.md](./store-credit.md) | **Diseño acordado, sin implementar.** Fiado: cuenta por tienda, movimiento por sucursal, límites y abonos |
-| [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 19 módulos de dominio |
+| [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 22 módulos de dominio |
 | [api.md](./api.md) | Referencia de operaciones GraphQL y endpoints REST |
 | [exchange-rates.md](./exchange-rates.md) | Monedas, tasas de cambio con histórico y resolución por fecha |
 | [realtime.md](./realtime.md) | WebSockets: handshake, salas y eventos |
+| [environment.md](./environment.md) | Variables de entorno, validación Joi y cómo se consumen |
 | [development.md](./development.md) | Puesta en marcha, Docker, comandos y flujo de trabajo |
 
 ## Por dónde empezar

@@ -9,17 +9,23 @@ Construido con **NestJS 11 + GraphQL (code-first) + TypeORM + PostgreSQL + Redis
 | Área | Estado |
 |---|---|
 | Configuración, Docker, base de datos, migraciones | ✅ Completo |
-| **Autenticación** (registro, login, refresh, sesiones, revocación) | ✅ Completo y probado |
-| **140 entidades** con relaciones, enums e índices | ✅ Completo |
+| **Autenticación** (registro, dos puertas de login, refresh, sesiones, revocación) | ✅ Completo y probado |
+| **141 entidades** con relaciones, enums e índices | ✅ Completo |
 | Consultas de lectura por módulo (listados paginados, búsqueda por uuid) | ✅ Completo |
-| WebSockets (gateway, autenticación, salas) | ✅ Operativo |
-| Cola de trabajos BullMQ | ⚙️ Configurada, worker en esqueleto |
-| **Lógica de negocio y mutaciones de dominio** | ⛔ Pendiente — siguiente fase |
 | **Aislamiento multi-tenant** (autorización y filtrado por tienda) | ✅ Completo en los módulos de dominio |
 | **Planes, suscripciones y cobranza** | ✅ Implementado ([docs](./docs/plans-and-billing.md)) |
+| **Panel del console** (cartera, cobranza, mora, crecimiento) | ✅ Implementado y verificado |
+| **Monedas y tasas de cambio** con histórico | ✅ Implementado |
+| WebSockets (gateway, autenticación, salas) | ✅ Operativo, sin emisores todavía |
+| Cola de trabajos BullMQ | ⚙️ Configurada, worker en esqueleto |
+| **Mutaciones de la operación de tienda** (venta, caja, inventario, compras, fiado) | ⛔ Pendiente — siguiente fase |
+| Alta de tiendas y generación de cargos del período | ⛔ Pendiente |
+| Panel de tienda | ⛔ Pendiente |
 | Guard de roles y permisos | ⛔ Pendiente |
 
-Esta primera fase deja el modelo de datos, la configuración y la autenticación sólidos para construir la lógica encima.
+El modelo de datos, la configuración, la autenticación y el aislamiento están sólidos; lo que falta es la escritura del punto de venta, que se construye junto al frontend.
+
+Las reglas de negocio de lo que falta ya están fijadas por escrito para no rediscutirlas al implementar: [cash-register.md](./docs/cash-register.md), [sales-history.md](./docs/sales-history.md), [taxes.md](./docs/taxes.md), [barcodes.md](./docs/barcodes.md) y [store-credit.md](./docs/store-credit.md).
 
 ## Puesta en marcha
 
@@ -47,11 +53,11 @@ src/
 ├── app.module.ts        Composición raíz
 ├── config/              Configuración tipada + validación Joi
 ├── database/            Conexión TypeORM y migraciones
-├── common/filters/      Filtro global de excepciones
+├── common/              Filtro global de excepciones + guard y alcance multi-tenant
 ├── utils/               67 enums del dominio + SuccessResponse
-├── auth/                Autenticación JWT (GraphQL + REST)
+├── auth/                Autenticación JWT y guards (GraphQL + REST)
 ├── realtime/            Gateway socket.io
-└── 21 módulos de dominio
+└── 22 módulos de dominio
 ```
 
 Cada módulo de dominio tiene la misma forma:
@@ -66,7 +72,9 @@ Cada módulo de dominio tiene la misma forma:
 └── services/     <modulo>.service.ts
 ```
 
-Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `accounting` · `expenses` · `commissions` · `notifications` · `audit` · `attachments` · `exchange-rates` · `subscriptions` · `billing`
+Módulos: `users` · `roles` · `stores` · `employees` · `products` · `customers` · `suppliers` · `sales` · `cash-registers` · `inventory` · `purchases` · `deliveries` · `accounting` · `expenses` · `commissions` · `exchange-rates` · `subscriptions` · `billing` · `dashboards` · `notifications` · `audit` · `attachments`
+
+`dashboards` es la única excepción a esa forma: no tiene `entities/` porque no gobierna ninguna tabla — son agregaciones sobre las de otros módulos, resueltas con SQL directo.
 
 ## Documentación
 
@@ -80,9 +88,16 @@ Módulos: `users` · `roles` · `stores` · `employees` · `products` · `custom
 | [docs/exchange-rates.md](./docs/exchange-rates.md) | Monedas y tasas de cambio con histórico |
 | [docs/multi-tenant.md](./docs/multi-tenant.md) | Aislamiento por tienda |
 | [docs/plans-and-billing.md](./docs/plans-and-billing.md) | Planes, módulos por tipo de negocio y cobranza |
+| [docs/dashboards.md](./docs/dashboards.md) | Paneles: módulo sin entidades, zona horaria y agregaciones |
+| [docs/cash-register.md](./docs/cash-register.md) | Caja: qué entra y qué no, arqueo por turno y corte del día |
+| [docs/sales-history.md](./docs/sales-history.md) | Historial del dueño y las reglas que dan números mal si se ignoran |
+| [docs/taxes.md](./docs/taxes.md) | IVA: interruptor por tienda, precio inclusivo, exentos y gravados |
+| [docs/barcodes.md](./docs/barcodes.md) | Códigos de barras: varios por variante y el escaneo |
+| [docs/store-credit.md](./docs/store-credit.md) | Fiado: cuenta por tienda, límites y abonos (diseño, sin implementar) |
 | [docs/modules.md](./docs/modules.md) | Qué contiene y expone cada módulo |
 | [docs/api.md](./docs/api.md) | Referencia GraphQL y REST |
 | [docs/realtime.md](./docs/realtime.md) | WebSockets: handshake, salas y eventos |
+| [docs/environment.md](./docs/environment.md) | Variables de entorno y cómo se consumen |
 | [docs/development.md](./docs/development.md) | Comandos y flujo de trabajo |
 
 ## Prueba rápida

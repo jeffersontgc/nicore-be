@@ -78,6 +78,17 @@ Copia el `accessToken` en los headers del playground como `{ "Authorization": "B
 | `yarn migrations:revert` | Revierte la última migración |
 | `yarn migrations:create src/database/migrations/Nombre` | Migración vacía |
 | `yarn migrations:generate src/database/migrations/Nombre` | Migración por diff entidades ↔ BD |
+| `yarn seed:system` | Siembra la cuenta de plataforma que abre el console |
+
+`seed:system` toma las credenciales del entorno y se corre a mano, una vez:
+
+```bash
+SYSTEM_EMAIL=admin@nicore.ni SYSTEM_PASSWORD=... yarn seed:system
+```
+
+Es un script y no una migración porque lleva una contraseña, y una migración
+queda en el repositorio y se ejecuta igual en todos los entornos. Es idempotente:
+si el correo ya existe, no lo toca. Ver [auth.md](./auth.md#sembrar-el-usuario-de-plataforma).
 
 ## Añadir un módulo
 

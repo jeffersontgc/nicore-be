@@ -1,8 +1,15 @@
 # 🧩 Módulos
 
-21 módulos de dominio, más `auth`, `realtime` y la infraestructura común. Todos siguen la estructura de [standards.md](./standards.md).
+22 módulos de dominio, más `auth`, `realtime` y la infraestructura común. Todos siguen la estructura de [standards.md](./standards.md).
 
-> **Estado actual:** las entidades, relaciones y configuración están completas. Los servicios de dominio exponen solo **consultas de lectura** (listados paginados y búsqueda por `uuid`); no hay mutaciones ni lógica de negocio todavía. `auth` es la excepción: está implementado de extremo a extremo.
+> **Estado actual:** las entidades, relaciones y configuración están completas, y
+> las consultas de lectura van acotadas por `TenantScope`. Los módulos de la
+> operación de tienda —ventas, inventario, compras, caja— exponen solo
+> **lecturas** (listados paginados y búsqueda por `uuid`): sus mutaciones son la
+> siguiente fase.
+>
+> Implementados de extremo a extremo: `auth`, `subscriptions`, `billing`,
+> `exchange-rates` y `dashboards`.
 
 ## Identidad y acceso
 
@@ -38,9 +45,11 @@ Queries: `employees` (paginado), `employee`, `departments`, `positions`.
 ## Catálogo y clientes
 
 ### `products`
-11 entidades: `Category` (jerárquica), `Brand`, `Unit`, `Product`, `ProductVariant`, `PriceList`, `PriceListItem`, `Tax`, `ProductVariantTax`, `ProductPriceHistory`, `ProductCostHistory`.
-Queries: `products` (paginado, con filtros por categoría, marca y estado), `product`, `categories`, `brands`, `units`, `taxes`, `priceLists`.
+12 entidades: `Category` (jerárquica), `Brand`, `Unit`, `Product`, `ProductVariant`, `ProductBarcode`, `PriceList`, `PriceListItem`, `Tax`, `ProductVariantTax`, `ProductPriceHistory`, `ProductCostHistory`.
+Queries: `products` (paginado, con filtros por categoría, marca y estado), `product`, `variantByBarcode`, `categories`, `brands`, `units`, `taxes`, `priceLists`.
 El stock y los precios viven en la **variante**, no en el producto. `ProductVariant.trackingType` decide si se rastrea por lote, serie, ambos o ninguno.
+
+`variantByBarcode` resuelve el escaneo: coincidencia exacta contra el índice único y acotada a la tienda, así que un código de otra tienda devuelve "no encontrado". Una variante puede tener varios códigos —el proveedor cambia el empaque y el viejo sigue en el estante—, por eso viven en `product_barcodes` y no en una columna. Ver [barcodes.md](./barcodes.md).
 
 ### `customers`
 Entidades: `Customer`, `CustomerAddress`, `CustomerCreditAccount`, `CustomerCreditTransaction`.
@@ -98,6 +107,28 @@ Fuente de verdad de las tasas de cambio, con histórico por fecha y distinción 
 **Sin entidades.** Agregaciones para los paneles, resueltas con SQL directo sobre tablas de otros módulos.
 Queries del console (`PlatformAdminGuard`): `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding`.
 El panel de tienda está pendiente. Detalle en [dashboards.md](./dashboards.md).
+
+## Plataforma
+
+Lo que Nicore le cobra a la tienda, no lo que la tienda factura. Diseño completo en [plans-and-billing.md](./plans-and-billing.md).
+
+### `subscriptions`
+8 entidades: `Module`, `Plan`, `PlanModule`, `PlanLimit`, `BusinessTypeModule`, `StoreSubscription`, `StoreModule`, `StoreLimit`.
+Queries: `mySubscription`, `myEnabledModules`, `myLimits`, `plans`, `modules`.
+
+Resuelve en cascada qué ve y hasta dónde puede crecer una tienda: **ajuste de la tienda → plan → plantilla del tipo de negocio**. Así se venden planes estándar y se hacen excepciones puntuales, que es lo que pasa vendiendo en persona.
+
+**Es un resolver de lectura y nada más.** Asignar plan, encender módulos o subir topes es administración de plataforma y va en rutas propias con `PlatformAdminGuard`; una mutación de superadministrador dentro de un resolver de tienda es la excepción que un día falla abierta y deja al cliente activarse lo que no pagó. Hoy esos cambios se hacen por base de datos.
+
+`Module` es el catálogo de módulos vendibles, no un `@Module` de NestJS: conviene renombrarla al importarla.
+
+### `billing`
+Entidades: `PlatformCharge`, `PlatformPayment`.
+Queries: `overdueStores` (paginado), `storeCharges`, `platformCharge`, `collectionSummary`. Mutación: `registerPlatformPayment`.
+
+Todo el resolver va detrás de `GqlAuthGuard` + `PlatformAdminGuard`. Admite **pagos parciales** —en cobro presencial pasa constantemente— y saldar el cargo **reactiva la tienda automáticamente**; suspender, en cambio, es manual.
+
+Lo que falta es lo que llena la tabla: **nada genera los cargos del período todavía**, así que mora, cobranza y recaudación se ven vacías aunque estén bien construidas.
 
 ## Transversales
 

@@ -37,7 +37,11 @@ type SuccessResponse {
 { "errors": [{ "message": "Producto 3f2a… no encontrado", "extensions": { "code": "NOT_FOUND" } }] }
 ```
 
-**Autenticación:** header `Authorization: Bearer <accessToken>`. Los resolvers protegidos llevan `@UseGuards(GqlAuthGuard)` — hoy, todos excepto `register`, `login`, `refreshToken` y `logout`.
+**Autenticación:** header `Authorization: Bearer <accessToken>`. Los resolvers protegidos llevan `@UseGuards(GqlAuthGuard)` — hoy, todos excepto `register`, `signIn`, `signInConsole`, `refreshToken` y `logout`.
+
+**Alcance:** los resolvers de datos de tienda llevan además `TenantGuard` a nivel de clase y aceptan `storeUuid`. El guard verifica que esa tienda sea de la membresía del token **antes** de que la consulta llegue al servicio; si no lo es, responde 403. Ver [multi-tenant.md](./multi-tenant.md).
+
+Los resolvers de plataforma (`billing`, `dashboards`) llevan `PlatformAdminGuard` en vez de `TenantGuard`: exigen un rol de alcance `SYSTEM`.
 
 **Profundidad máxima de consulta: 7 niveles** (`depthLimit(7)`). Consultas más profundas se rechazan antes de ejecutarse.
 
@@ -47,14 +51,18 @@ Ver [auth.md](./auth.md) para el detalle. Resumen:
 
 ```graphql
 mutation { register(input: RegisterInput!): AuthResponse! }
-mutation { login(input: LoginInput!): AuthResponse! }
+mutation { signIn(input: LoginInput!): AuthResponse! }         # tienda   (rol STORE)
+mutation { signInConsole(input: LoginInput!): AuthResponse! }  # console  (rol SYSTEM)
 mutation { refreshToken: AccessTokenResponse! }
 mutation { logout: SuccessResponse! }
 mutation { logoutAll: SuccessResponse! }
 mutation { changePassword(input: ChangePasswordInput!): SuccessResponse! }
 mutation { revokeSession(uuid: String!): SuccessResponse! }
 query    { mySessions: [UserSession!]! }
+query    { mySuspension: SuspensionDetail }   # única query que responde una sesión restringida
 ```
+
+**Son dos puertas y no una bandera** porque son dos aplicaciones en dos puertos, y cada una pide la suya: sin el filtro por alcance del rol, un dueño de tienda que entrara al console recibiría un token válido y solo fallaría más tarde, consulta por consulta.
 
 ## Queries por módulo
 
@@ -75,9 +83,33 @@ query    { mySessions: [UserSession!]! }
 | accounting | `journalEntries` | `journalEntry` | `accounts`, `financialAccounts` |
 | expenses | `expenses` | `expense` | `expenseCategories` |
 | commissions | `commissionEntries` | `commissionPlan` | `commissionPlans` |
+| exchange-rates | `exchangeRates` | — | `currencies`, `exchangeRate`, `convertCurrency` |
+| subscriptions | — | — | `mySubscription`, `myEnabledModules`, `myLimits`, `plans`, `modules` |
 | notifications | `myNotifications` | `notification` | — |
 | audit | `auditLogs` | `auditLog` | — |
 | attachments | `attachments` | `attachment` | — |
+
+`products` expone además `variantByBarcode(barcode)`, que resuelve el escaneo. Ver [barcodes.md](./barcodes.md).
+
+### Queries de plataforma
+
+Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
+
+| Módulo | Operaciones |
+|---|---|
+| billing | `overdueStores` (paginado), `storeCharges(storeUuid)`, `platformCharge(uuid)`, `collectionSummary(dateFrom, dateTo)` |
+| dashboards | `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding` |
+
+## Mutaciones
+
+Además de las de autenticación, existen cuatro:
+
+| Mutación | Módulo | Guard | Qué hace |
+|---|---|---|---|
+| `updateMyProfile` | users | `GqlAuthGuard` | Datos del propio usuario |
+| `createSeller` | users | + `TenantGuard`, `StoreOwnerGuard` | Alta de vendedor con su ficha de empleado, en una transacción |
+| `registerExchangeRate` | exchange-rates | `GqlAuthGuard` | Registra o corrige una tasa. Idempotente por par, fecha y fuente |
+| `registerPlatformPayment` | billing | + `PlatformAdminGuard` | Cobro de plataforma. Admite parciales y reactiva al saldar |
 
 ### Ejemplo
 
@@ -133,7 +165,8 @@ query {
 | GET | `/` | — | Ping |
 | GET | `/health` | — | Estado del servicio y la base de datos |
 | POST | `/auth/register` | — | Registro |
-| POST | `/auth/login` | — | Login |
+| POST | `/auth/sign-in` | — | Inicio de sesión de una tienda |
+| POST | `/auth/sign-in-console` | — | Inicio de sesión del console |
 | POST | `/auth/refresh` | cookie | Rota el access token |
 | POST | `/auth/logout` | cookie | Cierra la sesión |
 | POST | `/auth/logout-all` | Bearer | Cierra todas las sesiones |
@@ -142,4 +175,11 @@ query {
 
 ## Qué no existe todavía
 
-No hay mutaciones de dominio: crear una venta, mover inventario, registrar una compra, emitir una notificación. Las entidades y las lecturas están listas; la escritura es la siguiente fase.
+**Ninguna mutación de la operación de tienda**: crear una venta, abrir o cerrar caja, mover inventario, registrar una compra, fiar o abonar, emitir una notificación. Las entidades y las lecturas están listas; la escritura se construye junto al frontend.
+
+Del lado de plataforma faltan dos huecos que condicionan al resto:
+
+- **No hay forma de dar de alta una tienda.** `register` crea usuario y membresía, nada más.
+- **Nada genera los cargos del período.** `platform_charges` se llena a mano, así que mora, cobranza y recaudación se ven vacías aunque funcionen.
+
+Tampoco hay guard de roles y permisos: el alcance responde "de qué negocio son estos datos", pero no todavía "qué puede hacer esta persona dentro de su negocio".

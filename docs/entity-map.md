@@ -1,7 +1,11 @@
 # Mapa de entidades
 
-Mapa canónico: tabla de base de datos → módulo → clase TypeScript → archivo.
-Todas las referencias entre módulos deben usar exactamente estas clases y rutas.
+Mapa canónico de las **141 entidades**: tabla de base de datos → módulo → clase
+TypeScript → archivo. Todas las referencias entre módulos deben usar exactamente
+estas clases y rutas.
+
+`dashboards` no aparece aquí: no gobierna ninguna tabla. Ver
+[dashboards.md](./dashboards.md).
 
 | Tabla | Módulo | Clase | Archivo |
 |---|---|---|---|
@@ -136,3 +140,17 @@ Todas las referencias entre módulos deben usar exactamente estas clases y rutas
 | delivery_addresses | deliveries | DeliveryAddress | src/deliveries/entities/delivery-address.entity.ts |
 | currencies | exchange-rates | Currency | src/exchange-rates/entities/currency.entity.ts |
 | exchange_rates | exchange-rates | ExchangeRate | src/exchange-rates/entities/exchange-rate.entity.ts |
+| modules | subscriptions | Module | src/subscriptions/entities/module.entity.ts |
+| plans | subscriptions | Plan | src/subscriptions/entities/plan.entity.ts |
+| plan_modules | subscriptions | PlanModule | src/subscriptions/entities/plan-module.entity.ts |
+| plan_limits | subscriptions | PlanLimit | src/subscriptions/entities/plan-limit.entity.ts |
+| business_type_modules | subscriptions | BusinessTypeModule | src/subscriptions/entities/business-type-module.entity.ts |
+| store_subscriptions | subscriptions | StoreSubscription | src/subscriptions/entities/store-subscription.entity.ts |
+| store_modules | subscriptions | StoreModule | src/subscriptions/entities/store-module.entity.ts |
+| store_limits | subscriptions | StoreLimit | src/subscriptions/entities/store-limit.entity.ts |
+| platform_charges | billing | PlatformCharge | src/billing/entities/platform-charge.entity.ts |
+| platform_payments | billing | PlatformPayment | src/billing/entities/platform-payment.entity.ts |
+
+> `Module` (tabla `modules`) es el catálogo de módulos vendibles del producto, no
+> un `@Module` de NestJS. Al importarla junto a decoradores de Nest conviene
+> renombrarla en el import para que la confusión no llegue al código.
