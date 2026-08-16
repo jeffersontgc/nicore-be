@@ -16,6 +16,7 @@ import { StoreBranch } from './entities/store-branch.entity';
 import { StoreSetting } from './entities/store-setting.entity';
 import { PlatformStoresResolver } from './resolvers/platform-stores.resolver';
 import { StoresResolver } from './resolvers/stores.resolver';
+import { BranchesService } from './services/branches.service';
 import { PlatformStoresService } from './services/platform-stores.service';
 import { StoresService } from './services/stores.service';
 
@@ -53,10 +54,11 @@ import { StoresService } from './services/stores.service';
   ],
   providers: [
     StoresService,
+    BranchesService,
     StoresResolver,
     PlatformStoresService,
     PlatformStoresResolver,
   ],
-  exports: [TypeOrmModule, StoresService, PlatformStoresService],
+  exports: [TypeOrmModule, StoresService, BranchesService, PlatformStoresService],
 })
 export class StoresModule {}

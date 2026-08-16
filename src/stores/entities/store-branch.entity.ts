@@ -7,11 +7,13 @@ import {
   Index,
   JoinColumn,
   ManyToOne,
+  OneToOne,
   PrimaryGeneratedColumn,
   type Relation,
   UpdateDateColumn,
 } from 'typeorm';
 import { BranchStatus } from '../../utils/enums';
+import { BranchSetting } from './branch-setting.entity';
 import { Store } from './store.entity';
 
 /**
@@ -90,4 +92,18 @@ export class StoreBranch {
   @DeleteDateColumn({ name: 'deleted_at', type: 'timestamptz', nullable: true })
   @HideField()
   deletedAt?: Date;
+
+  /**
+   * Configuración operativa propia.
+   *
+   * Se declara aquí para poder traerla junto con la sucursal en una sola
+   * consulta: la pantalla que las administra necesita las dos cosas a la vez, y
+   * pedirlas por separado serían dos viajes por cada sucursal.
+   *
+   * Es opcional en el tipo porque solo viene cuando se pide la relación, no
+   * porque pueda faltar: el alta crea siempre su fila.
+   */
+  @OneToOne(() => BranchSetting, (settings) => settings.storeBranch)
+  @Field(() => BranchSetting, { nullable: true })
+  settings?: Relation<BranchSetting>;
 }

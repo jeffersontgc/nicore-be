@@ -1,5 +1,6 @@
 import { NestFactory, HttpAdapterHost } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import type { ValidationError } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { json, urlencoded } from 'express';
@@ -67,11 +68,34 @@ async function bootstrap() {
   });
 
   // ── 5. Validación global de DTOs ────────────────────────────────────────────
+  //
+  // El `exceptionFactory` no es un adorno. Sin él, NestJS lanza la excepción
+  // con el mensaje genérico "Bad Request Exception" y deja el texto útil —"El
+  // código solo admite letras, números y guiones"— dentro de `response.message`.
+  // En REST eso da igual porque el cuerpo del error lo lleva todo, pero en
+  // GraphQL el cliente lee `errors[0].message`, así que **cada validación de
+  // toda la API llegaba al usuario como "Bad Request Exception"**: un formulario
+  // que rechaza sin decir por qué.
+  //
+  // Aquí los mensajes se juntan en el propio mensaje de la excepción, que es lo
+  // que sí viaja. El detalle por campo sigue disponible en `originalError`.
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      exceptionFactory: (errors: ValidationError[]) => {
+        const flatten = (list: ValidationError[]): string[] =>
+          list.flatMap((error) => [
+            ...Object.values(error.constraints ?? {}),
+            ...flatten(error.children ?? []),
+          ]);
+
+        const messages = flatten(errors);
+        return new BadRequestException(
+          messages.length > 0 ? messages.join('. ') : 'Datos inválidos',
+        );
+      },
     }),
   );
 

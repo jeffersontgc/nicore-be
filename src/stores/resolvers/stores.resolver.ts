@@ -1,9 +1,23 @@
 import { UseGuards } from '@nestjs/common';
-import { Args, Query, Resolver } from '@nestjs/graphql';
+import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
+import { StoreOwnerGuard } from '../../auth/guards/store-owner.guard';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
+import { ReqInfo } from '../../audit/decorators/request-info.decorator';
+import type { RequestInfo } from '../../audit/decorators/request-info.decorator';
 import { TenantGuard } from '../../common/tenant/tenant.guard';
 import { Tenant } from '../../common/tenant/tenant.decorator';
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { SuccessResponse } from '../../utils/models/success';
+import { BranchesService } from '../services/branches.service';
+import {
+  CreateBranchInput,
+  SetBranchStatusInput,
+  SetMainBranchInput,
+  UpdateBranchInput,
+  UpdateBranchSettingsInput,
+} from '../dto/branch.input';
 import { FetchStoresArgs } from '../dto/fetch-stores.args';
 import { BusinessType } from '../entities/business-type.entity';
 import { Store } from '../entities/store.entity';
@@ -21,7 +35,10 @@ import { StoresService } from '../services/stores.service';
 @Resolver(() => Store)
 @UseGuards(GqlAuthGuard, TenantGuard)
 export class StoresResolver {
-  constructor(private readonly storesService: StoresService) {}
+  constructor(
+    private readonly storesService: StoresService,
+    private readonly branchesService: BranchesService,
+  ) {}
 
   /** Listado paginado de tiendas. */
   @Query(() => StoresPaginated, { name: 'stores' })
@@ -62,5 +79,87 @@ export class StoresResolver {
     @Args('storeUuid', { type: () => String }) _storeUuid: string,
   ) {
     return this.storesService.findBranchesByStore(scope);
+  }
+
+  /**
+   * Mis sucursales, con su configuración.
+   *
+   * Existe además de `storeBranches` porque no obliga a mandar el `storeUuid`
+   * —la sesión ya sabe cuál es su tienda— y porque trae la configuración
+   * anidada: la pantalla de sucursales las necesita juntas y pedirlas aparte
+   * serían dos viajes por sucursal.
+   */
+  @Query(() => [StoreBranch], { name: 'myBranches' })
+  myBranches(@Tenant() scope: TenantScope) {
+    return this.branchesService.findAll(scope);
+  }
+
+  @Query(() => StoreBranch, { name: 'branch' })
+  branch(
+    @Tenant() scope: TenantScope,
+    @Args('uuid', { type: () => String }) uuid: string,
+  ) {
+    return this.branchesService.findOne(scope, uuid);
+  }
+
+  // ─── Sucursales ─────────────────────────────────────────────────────────────
+  //
+  // Todas llevan `StoreOwnerGuard`: abrir, cerrar o reconfigurar una sucursal
+  // cambia dónde y cómo se factura, y eso no es cosa de un vendedor.
+
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  createBranch(
+    @Args('input') input: CreateBranchInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.branchesService.create(input, scope, user.id, request);
+  }
+
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  updateBranch(
+    @Args('input') input: UpdateBranchInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.branchesService.update(input, scope, user.id, request);
+  }
+
+  /** Cierra o reabre una sucursal. No borra: el histórico sigue colgando. */
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  setBranchStatus(
+    @Args('input') input: SetBranchStatusInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.branchesService.setStatus(input, scope, user.id, request);
+  }
+
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  setMainBranch(
+    @Args('input') input: SetMainBranchInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.branchesService.setMain(input, scope, user.id, request);
+  }
+
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  updateBranchSettings(
+    @Args('input') input: UpdateBranchSettingsInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.branchesService.updateSettings(input, scope, user.id, request);
   }
 }
