@@ -29,7 +29,7 @@ export interface RenderedMail {
 }
 
 /** Escapa lo que se interpola dentro del HTML. */
-const esc = (value: string): string =>
+const escapeHtml = (value: string): string =>
   value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -37,10 +37,10 @@ const esc = (value: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const duracion = (minutes: number): string => {
+const humanizeMinutes = (minutes: number): string => {
   if (minutes % 60 === 0) {
-    const horas = minutes / 60;
-    return horas === 1 ? '1 hora' : `${horas} horas`;
+    const hours = minutes / 60;
+    return hours === 1 ? '1 hora' : `${hours} horas`;
   }
   return `${minutes} minutos`;
 };
@@ -71,12 +71,12 @@ export const renderPasswordReset = ({
   resetUrl,
   ttlMinutes,
 }: Params): RenderedMail => {
-  const vence = duracion(ttlMinutes);
-  const nombre = esc(firstname);
-  const url = esc(resetUrl);
+  const lifetime = humanizeMinutes(ttlMinutes);
+  const name = escapeHtml(firstname);
+  const safeUrl = escapeHtml(resetUrl);
 
   const subject = 'Restablecé tu contraseña de Nicore';
-  const preheader = `Elegí una contraseña nueva. El enlace vence en ${vence}.`;
+  const preheader = `Elegí una contraseña nueva. El enlace vence en ${lifetime}.`;
 
   const html = `<!doctype html>
 <html lang="es">
@@ -90,23 +90,23 @@ export const renderPasswordReset = ({
   /* Los clientes que sí soportan media queries reducen los márgenes en
      pantallas angostas. Los que no, se quedan con los estilos en línea. */
   @media only screen and (max-width: 600px) {
-    .marco { padding: 16px !important; }
-    .caja  { padding: 28px 22px !important; }
-    .titulo { font-size: 21px !important; }
+    .frame { padding: 16px !important; }
+    .card  { padding: 28px 22px !important; }
+    .title { font-size: 21px !important; }
   }
 </style>
 </head>
 <body style="margin:0;padding:0;background-color:#f7f8fc;">
   <!-- Preencabezado: lo lee la bandeja, no se ve al abrir. -->
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;">
-    ${esc(preheader)}
+    ${escapeHtml(preheader)}
     <!-- Relleno para que la bandeja no siga tomando texto del cuerpo. -->
     ${'&#847;&zwnj;&nbsp;'.repeat(60)}
   </div>
 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f7f8fc;">
     <tr>
-      <td align="center" class="marco" style="padding:32px 16px;">
+      <td align="center" class="frame" style="padding:32px 16px;">
 
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;">
 
@@ -120,10 +120,10 @@ export const renderPasswordReset = ({
 
           <!-- Cuerpo -->
           <tr>
-            <td class="caja" style="background-color:#ffffff;padding:36px 40px;border-left:1px solid #e4e7f0;border-right:1px solid #e4e7f0;">
+            <td class="card" style="background-color:#ffffff;padding:36px 40px;border-left:1px solid #e4e7f0;border-right:1px solid #e4e7f0;">
 
-              <h1 class="titulo" style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:23px;line-height:1.25;font-weight:700;color:#1b1e33;letter-spacing:-0.01em;">
-                Hola, ${nombre}
+              <h1 class="title" style="margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:23px;line-height:1.25;font-weight:700;color:#1b1e33;letter-spacing:-0.01em;">
+                Hola, ${name}
               </h1>
 
               <p style="margin:0 0 26px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.6;color:#5c6377;">
@@ -135,7 +135,7 @@ export const renderPasswordReset = ({
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 26px;">
                 <tr>
                   <td align="center" bgcolor="#4a3aff" style="background-color:#4a3aff;border-radius:8px;">
-                    <a href="${url}"
+                    <a href="${safeUrl}"
                        style="display:inline-block;padding:0 30px;height:48px;line-height:48px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">
                       Elegir contraseña nueva
                     </a>
@@ -147,7 +147,7 @@ export const renderPasswordReset = ({
                 Si el botón no funciona, copiá y pegá esta dirección en tu navegador:
               </p>
               <p style="margin:0 0 26px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:13px;line-height:1.6;word-break:break-all;">
-                <a href="${url}" style="color:#4a3aff;text-decoration:underline;">${url}</a>
+                <a href="${safeUrl}" style="color:#4a3aff;text-decoration:underline;">${safeUrl}</a>
               </p>
 
               <!-- Vencimiento y qué hacer si no fue el usuario. Enmarcado
@@ -155,7 +155,7 @@ export const renderPasswordReset = ({
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e4e7f0;">
                 <tr>
                   <td style="padding-top:22px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.65;color:#5c6377;">
-                    <strong style="color:#1b1e33;">El enlace vence en ${vence}</strong> y sirve una sola vez.
+                    <strong style="color:#1b1e33;">El enlace vence en ${lifetime}</strong> y sirve una sola vez.
                     <br>
                     ¿No pediste esto? Ignorá el correo: tu contraseña no cambia
                     mientras no abras el enlace y elijas una nueva.
@@ -195,7 +195,7 @@ export const renderPasswordReset = ({
     '',
     resetUrl,
     '',
-    `El enlace vence en ${vence} y sirve una sola vez.`,
+    `El enlace vence en ${lifetime} y sirve una sola vez.`,
     '',
     '¿No pediste esto? Ignorá el correo: tu contraseña no cambia mientras no',
     'abras el enlace y elijas una nueva.',

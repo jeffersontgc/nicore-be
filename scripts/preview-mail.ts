@@ -23,10 +23,10 @@ const main = async (): Promise<void> => {
     ttlMinutes: 60,
   });
 
-  const salida = join(__dirname, '..', 'tmp');
-  mkdirSync(salida, { recursive: true });
-  writeFileSync(join(salida, 'password-reset.html'), mail.html, 'utf8');
-  writeFileSync(join(salida, 'password-reset.txt'), mail.text, 'utf8');
+  const outDir = join(__dirname, '..', 'tmp');
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'password-reset.html'), mail.html, 'utf8');
+  writeFileSync(join(outDir, 'password-reset.txt'), mail.text, 'utf8');
 
   // `streamTransport` arma el MIME de verdad sin mandar nada: es la forma de
   // ver si el adjunto del logo quedó bien referenciado por `cid:`.
@@ -41,7 +41,7 @@ const main = async (): Promise<void> => {
   });
 
   const mime = (info.message as Buffer).toString('utf8');
-  writeFileSync(join(salida, 'password-reset.eml'), mime, 'utf8');
+  writeFileSync(join(outDir, 'password-reset.eml'), mime, 'utf8');
 
   console.log('asunto:', mail.subject);
   console.log('tamaño del MIME:', mime.length, 'bytes');
