@@ -104,6 +104,12 @@ TRIAL ──(vence sin pago)──> OVERDUE ──(el superadmin decide)──> 
 ```
 
 - **`OVERDUE`** es informativo: el cargo venció, la tienda **sigue operando**. Es lo que aparece en la lista de mora.
+
+  **Mora es cargo vencido, no cargo con saldo.** A quien se le acaba de emitir el mes le quedan cinco días para pagar: tiene saldo y no está en mora. Confundir las dos cosas hace que el panel cuente una tienda que la lista no muestra.
+
+  Ese estado **no se mueve solo al pasar la fecha**: es un dato guardado, y los listados calculan la mora al vuelo con `due_date < CURRENT_DATE`. Quien los reconcilia es `refreshOverdueStatuses`, que marca los cargos vencidos, pone en `OVERDUE` a las suscripciones que los tengan y devuelve a `ACTIVE` a las que ya no. Conviene correrlo a diario; la generación del mes lo llama por su cuenta y el console tiene un botón en la pantalla de mora.
+
+  Sin eso las dos cifras se desfasan en ambos sentidos: antes del vencimiento el panel puede contar una mora que no existe, y después puede no contar la que sí.
 - **`SUSPENDED`** lo pone el superadministrador a mano. La suspensión automática rompe relaciones comerciales: tú conoces al cliente y sabes si es un despiste o una fuga.
 - **La reactivación sí es automática** al registrar el pago que salda la deuda. Si no, se cobra y el cliente sigue bloqueado esperando a que alguien lo reactive a mano.
 

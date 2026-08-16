@@ -141,6 +141,7 @@ Además de las de autenticación, existen cuatro:
 | `suspendStore` | billing | + `PlatformAdminGuard` | Suspende por falta de pago. Manual |
 | `reactivateStore` | billing | + `PlatformAdminGuard` | Levanta una suspensión a mano |
 | `cancelPlatformCharge` | billing | + `PlatformAdminGuard` | Anula un cargo emitido por error |
+| `refreshOverdueStatuses` | billing | + `PlatformAdminGuard` | Pone al día los estados de mora |
 
 `createStore` crea **seis cosas de una vez**: la cuenta del dueño, su membresía
 `OWNER`, la tienda, su sucursal principal, la fila de ajustes y la suscripción
@@ -267,6 +268,13 @@ que es como conviene mirarla antes de crear deuda a nombre de clientes reales.
 
 Una suscripción sin precio —ni pactado ni de lista— **se salta y se informa**,
 en vez de emitir un cargo en cero que nadie iría a cobrar.
+
+**`refreshOverdueStatuses` es el proceso que el resto del módulo daba por hecho.**
+Los listados calculan la mora por fecha, pero `platform_charges.status` y
+`store_subscriptions.status` son datos guardados que no se mueven al pasar el
+vencimiento: sin él, el panel —que cuenta estados— y la lista de mora —que
+cuenta fechas— dicen cosas distintas, y se desfasan en ambos sentidos. Es
+idempotente y también devuelve a `ACTIVE` lo que dejó de estar vencido.
 
 `suspendStore` es manual a propósito y exige motivo, porque **el dueño lo lee**:
 es lo único que ve en su pantalla de bloqueo. `reactivateStore` existe para el

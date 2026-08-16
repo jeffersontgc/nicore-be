@@ -36,6 +36,7 @@ import {
 } from '../dto/billing-actions.input';
 import {
   ChargeGenerationResult,
+  OverdueRefreshResult,
   ChargeGenerationRow,
   ChargeListPaginated,
   ChargeListRow,
@@ -655,6 +656,10 @@ export class BillingService {
     input: GenerateChargesInput,
     createdByUserId: number,
   ): Promise<ChargeGenerationResult> {
+    // Antes de emitir, se ponen al día los vencidos: si no, la corrida del mes
+    // deja el panel contando una mora que la lista no muestra.
+    if (!input.dryRun) await this.refreshOverdueStatuses();
+
     const hoy = this.today();
 
     const params: unknown[] = [hoy, hoy];
@@ -811,6 +816,86 @@ export class BillingService {
   }
 
   /**
+   * Pone al día los estados de mora.
+   *
+   * Es **el proceso aparte** que el resto del módulo daba por hecho: los
+   * listados calculan la mora al vuelo con `due_date < CURRENT_DATE`, pero
+   * `platform_charges.status` y `store_subscriptions.status` son datos
+   * guardados que nadie movía al pasar la fecha. De ahí que el panel —que
+   * cuenta estados— y la lista de mora —que cuenta fechas— dijeran cosas
+   * distintas.
+   *
+   * Hace tres cosas, y las tres en los dos sentidos para que correrla dos
+   * veces no cambie nada:
+   *
+   * 1. Cargos vencidos con saldo → `OVERDUE`.
+   * 2. Suscripciones vigentes con algún cargo vencido → `OVERDUE`.
+   * 3. Suscripciones en `OVERDUE` que ya no tienen ninguno → `ACTIVE`. Sin
+   *    esto, anular el último cargo vencido dejaría a la tienda en mora para
+   *    siempre.
+   *
+   * No toca `SUSPENDED` ni `CANCELLED`: esos los decide una persona.
+   */
+  async refreshOverdueStatuses(): Promise<OverdueRefreshResult> {
+    return this.dataSource.transaction(async (manager) => {
+      const cargos: unknown = await manager.query(
+        `
+        UPDATE platform_charges
+           SET status = 'OVERDUE', updated_at = CURRENT_TIMESTAMP
+         WHERE status IN ('PENDING', 'PARTIAL')
+           AND due_date < CURRENT_DATE
+           AND (amount - paid_amount) > 0
+        RETURNING id
+        `,
+      );
+
+      const aMora: unknown = await manager.query(
+        `
+        UPDATE store_subscriptions sub
+           SET status = 'OVERDUE', updated_at = CURRENT_TIMESTAMP
+          FROM stores s
+         WHERE s.id = sub.store_id
+           AND s.deleted_at IS NULL
+           AND sub.status = 'ACTIVE'
+           AND EXISTS (
+             SELECT 1 FROM platform_charges c
+              WHERE c.store_id = sub.store_id
+                AND c.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
+                AND c.due_date < CURRENT_DATE
+                AND (c.amount - c.paid_amount) > 0
+           )
+        RETURNING sub.id
+        `,
+      );
+
+      const alDia: unknown = await manager.query(
+        `
+        UPDATE store_subscriptions sub
+           SET status = 'ACTIVE', updated_at = CURRENT_TIMESTAMP
+          FROM stores s
+         WHERE s.id = sub.store_id
+           AND s.deleted_at IS NULL
+           AND sub.status = 'OVERDUE'
+           AND NOT EXISTS (
+             SELECT 1 FROM platform_charges c
+              WHERE c.store_id = sub.store_id
+                AND c.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
+                AND c.due_date < CURRENT_DATE
+                AND (c.amount - c.paid_amount) > 0
+           )
+        RETURNING sub.id
+        `,
+      );
+
+      return {
+        chargesMarkedOverdue: this.affected(cargos),
+        storesMarkedOverdue: this.affected(aMora),
+        storesBackToActive: this.affected(alDia),
+      };
+    });
+  }
+
+  /**
    * Suspende una tienda por falta de pago.
    *
    * Es **manual a propósito**: la suspensión automática rompe relaciones
@@ -873,15 +958,27 @@ export class BillingService {
         throw new BadRequestException('La tienda no está suspendida');
       }
 
-      const conSaldo = await manager.getRepository(PlatformCharge).count({
-        where: {
-          storeId: Number(sub.store_id),
-          status: In(ESTADOS_CON_SALDO),
-        },
-      });
+      // Mora es **cargo vencido**, no cargo con saldo: a quien se le acaba de
+      // emitir el mes le quedan cinco días para pagar y no está en mora. Con
+      // el criterio de "tiene saldo", el panel contaba una tienda en mora que
+      // la lista de mora —que mira `due_date`— no mostraba.
+      const vencidos: { total: string }[] = await manager.query(
+        `
+        SELECT COUNT(*)::bigint AS total
+          FROM platform_charges
+         WHERE store_id = $1
+           AND status IN ('PENDING', 'PARTIAL', 'OVERDUE')
+           AND due_date < CURRENT_DATE
+           AND (amount - paid_amount) > 0
+        `,
+        [sub.store_id],
+      );
+      const conVencidos = Number(vencidos[0]?.total ?? 0);
 
       const nuevoEstado =
-        conSaldo > 0 ? SubscriptionStatus.OVERDUE : SubscriptionStatus.ACTIVE;
+        conVencidos > 0
+          ? SubscriptionStatus.OVERDUE
+          : SubscriptionStatus.ACTIVE;
 
       await manager.query(
         `
@@ -900,8 +997,8 @@ export class BillingService {
         status: 'ok',
         uuid: input.storeUuid,
         message:
-          conSaldo > 0
-            ? `${sub.store_name} vuelve a operar, pero sigue debiendo`
+          conVencidos > 0
+            ? `${sub.store_name} vuelve a operar, pero sigue en mora`
             : `${sub.store_name} vuelve a operar`,
       };
     });
@@ -1011,6 +1108,19 @@ export class BillingService {
       daysOverdue: diff > 0 ? diff : 0,
       issuedAt: r.issued_at ? new Date(r.issued_at).toISOString() : null,
     };
+  }
+
+  /**
+   * Cuántas filas tocó un `UPDATE … RETURNING`.
+   *
+   * TypeORM devuelve `[filas, contador]` y no las filas sueltas, así que un
+   * `.length` directo da **siempre 2** — el resumen decía que había marcado dos
+   * cargos vencidos cuando no había ninguno.
+   */
+  private affected(result: unknown): number {
+    if (!Array.isArray(result)) return 0;
+    const [rows] = result as [unknown, number?];
+    return Array.isArray(rows) ? rows.length : 0;
   }
 
   /** Hoy en la zona de Nicore. Ver `dashboards.md`. */

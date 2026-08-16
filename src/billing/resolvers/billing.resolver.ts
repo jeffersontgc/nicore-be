@@ -6,6 +6,7 @@ import { BillingService } from '../services/billing.service';
 import {
   ChargeGenerationResult,
   ChargeListPaginated,
+  OverdueRefreshResult,
   CollectionSummary,
   OverdueStoresPaginated,
   PlatformChargesPaginated,
@@ -110,6 +111,18 @@ export class BillingResolver {
     @Args('input') input: GenerateChargesInput,
   ): Promise<ChargeGenerationResult> {
     return this.billingService.generateCharges(input, user.id);
+  }
+
+  /**
+   * Pone al día los estados de mora.
+   *
+   * Es el proceso que el resto del módulo daba por hecho: los listados calculan
+   * la mora por fecha, pero los estados guardados no se movían solos. Conviene
+   * correrlo a diario; la generación del mes ya lo llama por su cuenta.
+   */
+  @Mutation(() => OverdueRefreshResult)
+  refreshOverdueStatuses(): Promise<OverdueRefreshResult> {
+    return this.billingService.refreshOverdueStatuses();
   }
 
   /** Suspende una tienda por falta de pago. Es una decisión manual. */

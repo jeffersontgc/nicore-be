@@ -176,3 +176,12 @@ export class ChargeListPaginated {
   @Field(() => Int, { nullable: true }) nextPage: number | null;
   @Field(() => Int, { nullable: true }) lastPage: number | null;
 }
+
+/** Lo que movió una puesta al día de los estados de mora. */
+@ObjectType()
+export class OverdueRefreshResult {
+  @Field(() => Int) chargesMarkedOverdue: number;
+  @Field(() => Int) storesMarkedOverdue: number;
+  /** Volvieron a `ACTIVE` porque ya no tienen cargos vencidos. */
+  @Field(() => Int) storesBackToActive: number;
+}
