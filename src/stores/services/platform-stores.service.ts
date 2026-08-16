@@ -51,10 +51,10 @@ interface StoreRow {
   plan_name: string | null;
   subscription_status: SubscriptionStatus | null;
   monthly_price: string | null;
-  trial_ends_at: string | null;
+  trial_ends_at: Date | string | null;
   branch_count: string;
   overdue_amount: string | null;
-  created_at: string;
+  created_at: Date | string;
 }
 
 /**
@@ -417,6 +417,18 @@ export class PlatformStoresService {
   }
 
   /**
+   * Las fechas se declaran `String` en el esquema, y el driver las devuelve
+   * como `Date`. GraphQL serializa un objeto llamando a su `valueOf()`, que en
+   * una fecha da el timestamp: el campo salía como `"1786867121402"` y el
+   * front no podía formatearlo. Se pasan a ISO explícitamente.
+   */
+  private toIso(value: string | Date | null): string | null {
+    if (!value) return null;
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+
+  /**
    * Postgres devuelve `numeric` y `bigint` como cadena para no perder
    * precisión; el esquema los declara `Float` e `Int`. Sin esta conversión
    * GraphQL devuelve `"18750.00"` y el front lo suma como texto.
@@ -437,10 +449,10 @@ export class PlatformStoresService {
       planName: r.plan_name,
       subscriptionStatus: r.subscription_status,
       monthlyPrice: r.monthly_price === null ? null : Number(r.monthly_price),
-      trialEndsAt: r.trial_ends_at,
+      trialEndsAt: this.toIso(r.trial_ends_at),
       branchCount: Number(r.branch_count),
       overdueAmount: Number(r.overdue_amount ?? 0),
-      createdAt: r.created_at,
+      createdAt: this.toIso(r.created_at) ?? '',
     };
   }
 }
