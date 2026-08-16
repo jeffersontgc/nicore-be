@@ -47,6 +47,7 @@ import { AttachmentsModule } from './attachments/attachments.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { BillingModule } from './billing/billing.module';
+import { DashboardsModule } from './dashboards/dashboards.module';
 
 @Module({
   imports: [
@@ -161,6 +162,7 @@ import { BillingModule } from './billing/billing.module';
 
     // Comercial: planes, suscripciones y cobranza de plataforma
     SubscriptionsModule,
+    DashboardsModule,
     BillingModule,
   ],
   controllers: [AppController],

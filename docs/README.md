@@ -10,6 +10,7 @@
 | [multi-tenant.md](./multi-tenant.md) | Aislamiento por tienda: cómo se autoriza y se acota cada consulta |
 | [plans-and-billing.md](./plans-and-billing.md) | Planes, visibilidad de módulos por tipo de negocio, suspensión y cobranza presencial |
 | [cash-register.md](./cash-register.md) | Caja: qué entra y qué no, arqueo por turno y corte del día |
+| [dashboards.md](./dashboards.md) | Paneles del console y la tienda: módulo sin entidades, zona horaria y agregaciones |
 | [sales-history.md](./sales-history.md) | Historial de ventas del dueño: mes → día → persona, y las reglas que dan números mal si se ignoran |
 | [taxes.md](./taxes.md) | IVA: interruptor por tienda, precio inclusivo y la mezcla de exentos y gravados |
 | [barcodes.md](./barcodes.md) | Códigos de barras: varios por variante, el escaneo y qué se dejó fuera |

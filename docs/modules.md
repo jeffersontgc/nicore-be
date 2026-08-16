@@ -94,6 +94,11 @@ Queries: `exchangeRates` (paginado), `currencies`, `exchangeRate` (resolución p
 
 Fuente de verdad de las tasas de cambio, con histórico por fecha y distinción entre la tasa oficial del país y la tasa propia de cada negocio. Sustituye la captura manual que implicaban las columnas `exchange_rate` sueltas de ventas, compras y gastos. Detalle en [exchange-rates.md](./exchange-rates.md).
 
+### `dashboards`
+**Sin entidades.** Agregaciones para los paneles, resueltas con SQL directo sobre tablas de otros módulos.
+Queries del console (`PlatformAdminGuard`): `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding`.
+El panel de tienda está pendiente. Detalle en [dashboards.md](./dashboards.md).
+
 ## Transversales
 
 ### `notifications`
