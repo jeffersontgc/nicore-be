@@ -50,12 +50,35 @@ export class AuthResolver {
     return this.respond(ctx.res, tokens);
   }
 
+  /**
+   * Inicio de sesión de una tienda: dueño o vendedor.
+   * El personal de plataforma entra por `signInConsole`.
+   */
   @Mutation(() => AuthResponse)
-  async login(
+  async signIn(
     @Args('input') input: LoginInput,
     @Context() ctx: GqlContext,
   ): Promise<AuthResponse> {
-    const tokens = await this.authService.login(input, this.metadata(ctx.req));
+    const tokens = await this.authService.signIn(input, this.metadata(ctx.req));
+    return this.respond(ctx.res, tokens);
+  }
+
+  /**
+   * Inicio de sesión del console. Exige una membresía de alcance `SYSTEM`.
+   *
+   * Es una mutación aparte y no una bandera de `signIn` porque son dos puertas
+   * distintas: cada app pide la suya y un fallo de alcance se ve al iniciar
+   * sesión, no doce consultas después.
+   */
+  @Mutation(() => AuthResponse)
+  async signInConsole(
+    @Args('input') input: LoginInput,
+    @Context() ctx: GqlContext,
+  ): Promise<AuthResponse> {
+    const tokens = await this.authService.signInConsole(
+      input,
+      this.metadata(ctx.req),
+    );
     return this.respond(ctx.res, tokens);
   }
 

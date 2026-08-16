@@ -19,7 +19,12 @@ import { UserSession } from '../users/entities/user-session.entity';
 import { UserTenant } from '../users/entities/user-tenant.entity';
 import { UsersService } from '../users/services/users.service';
 import { SuspensionService } from './suspension.service';
-import { UserStatus, SessionStatus, UserTenantStatus } from '../utils/enums';
+import {
+  UserStatus,
+  SessionStatus,
+  UserTenantStatus,
+  RoleScope,
+} from '../utils/enums';
 import { RegisterInput } from './dto/register.input';
 import { LoginInput } from './dto/login.input';
 import { ChangePasswordInput } from './dto/change-password.input';
@@ -80,18 +85,77 @@ export class AuthService {
     meta: SessionMetadata = {},
   ): Promise<AuthTokens> {
     const user = await this.usersService.create(input);
-    const tenant = await this.resolveTenant(user);
+    // Quien se registra por su cuenta recibe siempre el rol OWNER, de alcance
+    // STORE: el personal de plataforma no se da de alta por aquí.
+    const tenant = await this.resolveTenant(user, RoleScope.STORE);
     return this.issueTokens(user, tenant, meta);
   }
 
   /**
-   * Valida credenciales y abre una sesión.
-   * El mensaje de error es genérico a propósito: no revela si el correo existe.
+   * Inicio de sesión de una tienda: dueño o vendedor.
+   *
+   * Rechaza al personal de plataforma. No es solo cosmético: aunque un rol
+   * `SYSTEM` no abriría ninguna tienda —`buildScope` le devolvería una lista
+   * vacía— dejarlo entrar produce una sesión que carga pantallas sin datos y
+   * parece un fallo del sistema. Y sobre todo, mantiene la frontera explícita:
+   * la plataforma se administra desde el console, no desde una tienda.
    */
-  async login(
+  async signIn(
     input: LoginInput,
     meta: SessionMetadata = {},
   ): Promise<AuthTokens> {
+    const user = await this.verifyCredentials(input);
+
+    // La sesión se abre sobre una membresía concreta: es lo que determina el
+    // rol y las tiendas visibles durante toda su vida.
+    const tenant = await this.resolveTenant(
+      user,
+      RoleScope.STORE,
+      input.tenantUuid,
+    );
+
+    // Si la tienda está suspendida, esto rechaza al empleado y marca la sesión
+    // del dueño como restringida.
+    const suspension = await this.suspensionService.check(
+      tenant.id,
+      tenant.isOwner,
+    );
+
+    return this.completeSignIn(
+      user,
+      tenant,
+      input,
+      meta,
+      suspension.isRestricted,
+    );
+  }
+
+  /**
+   * Inicio de sesión del console: personal de Nicore.
+   *
+   * Exige una membresía de alcance `SYSTEM`. No comprueba suspensión: la
+   * suspensión es de tiendas que no pagaron, y quien cobra no se suspende a sí
+   * mismo.
+   */
+  async signInConsole(
+    input: LoginInput,
+    meta: SessionMetadata = {},
+  ): Promise<AuthTokens> {
+    const user = await this.verifyCredentials(input);
+    const tenant = await this.resolveTenant(
+      user,
+      RoleScope.SYSTEM,
+      input.tenantUuid,
+    );
+
+    return this.completeSignIn(user, tenant, input, meta, false);
+  }
+
+  /**
+   * Valida correo y contraseña.
+   * El mensaje de error es genérico a propósito: no revela si el correo existe.
+   */
+  private async verifyCredentials(input: LoginInput): Promise<User> {
     const user = await this.userRepo.findOne({
       where: { email: input.email.toLowerCase() },
     });
@@ -105,18 +169,17 @@ export class AuthService {
     if (user.status !== UserStatus.ACTIVE) {
       throw new UnauthorizedException('La cuenta no está activa');
     }
+    return user;
+  }
 
-    // La sesión se abre sobre una membresía concreta: es lo que determina el
-    // rol y las tiendas visibles durante toda su vida.
-    const tenant = await this.resolveTenant(user, input.tenantUuid);
-
-    // Si la tienda está suspendida, esto rechaza al empleado y marca la sesión
-    // del dueño como restringida.
-    const suspension = await this.suspensionService.check(
-      tenant.id,
-      tenant.isOwner,
-    );
-
+  /** Marca el último acceso y emite el par de tokens. */
+  private async completeSignIn(
+    user: User,
+    tenant: UserTenant,
+    input: LoginInput,
+    meta: SessionMetadata,
+    isRestricted: boolean,
+  ): Promise<AuthTokens> {
     user.lastLoginAt = new Date();
     await this.userRepo.save(user);
 
@@ -124,35 +187,51 @@ export class AuthService {
       user,
       tenant,
       { ...meta, deviceName: input.deviceName ?? meta.deviceName },
-      suspension.isRestricted,
+      isRestricted,
     );
   }
 
   /**
-   * Elige la membresía con la que se abre la sesión.
+   * Elige la membresía con la que se abre la sesión, dentro del alcance que
+   * corresponde a la puerta por la que entró.
    *
-   * Si el cliente indicó una, tiene que ser suya y estar activa. Si no, se usa
-   * la primera activa — lo habitual, ya que quien se registra por su cuenta
-   * tiene exactamente una.
+   * Si el cliente indicó una, tiene que ser suya, estar activa y ser del
+   * alcance pedido. Si no, se usa la primera activa de ese alcance — lo
+   * habitual, ya que quien se registra por su cuenta tiene exactamente una.
+   *
+   * El filtro por alcance importa incluso con una sola membresía: sin él, un
+   * dueño de tienda que llegue al console recibiría un token perfectamente
+   * válido y solo fallaría más tarde, consulta por consulta, contra
+   * `PlatformAdminGuard`.
+   *
+   * La comprobación va **después** de validar la contraseña. Antes sería una
+   * fuga: cualquiera podría averiguar qué correos son de plataforma probándolos
+   * en el console. Después no lo es — ya demostró que la cuenta es suya.
    */
   private async resolveTenant(
     user: User,
+    scope: RoleScope,
     tenantUuid?: string,
   ): Promise<UserTenant> {
     const tenant = await this.userTenantRepo.findOne({
       where: {
         userId: user.id,
         status: UserTenantStatus.ACTIVE,
+        role: { scope },
         ...(tenantUuid && { uuid: tenantUuid }),
       },
+      relations: { role: true },
       order: { createdAt: 'ASC' },
     });
 
     if (!tenant) {
+      if (tenantUuid) {
+        throw new ForbiddenException('No tienes acceso a esta cuenta');
+      }
       throw new ForbiddenException(
-        tenantUuid
-          ? 'No tienes acceso a esta cuenta'
-          : 'El usuario no tiene ninguna cuenta activa',
+        scope === RoleScope.SYSTEM
+          ? 'Esta cuenta no es de personal de plataforma'
+          : 'El usuario no tiene ninguna tienda activa',
       );
     }
     return tenant;

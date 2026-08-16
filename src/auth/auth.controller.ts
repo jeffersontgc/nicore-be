@@ -51,14 +51,28 @@ export class AuthController {
     return this.respond(res, tokens);
   }
 
-  @Post('login')
-  @ApiOperation({ summary: 'Inicia sesión con correo y contraseña' })
-  async login(
+  @Post('sign-in')
+  @ApiOperation({ summary: 'Inicia sesión en una tienda (dueño o vendedor)' })
+  async signIn(
     @Body() input: LoginInput,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResponse> {
-    const tokens = await this.authService.login(input, this.metadata(req));
+    const tokens = await this.authService.signIn(input, this.metadata(req));
+    return this.respond(res, tokens);
+  }
+
+  @Post('sign-in-console')
+  @ApiOperation({ summary: 'Inicia sesión en el console (personal de Nicore)' })
+  async signInConsole(
+    @Body() input: LoginInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthResponse> {
+    const tokens = await this.authService.signInConsole(
+      input,
+      this.metadata(req),
+    );
     return this.respond(res, tokens);
   }
 

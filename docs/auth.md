@@ -83,7 +83,8 @@ Estados de sesión (`session_status`): `ACTIVE`, `REVOKED`, `EXPIRED`.
 
 ```graphql
 mutation { register(input: {...}) { accessToken expiresIn user { uuid email } } }
-mutation { login(input: { email: "...", password: "..." }) { accessToken expiresIn user { uuid } } }
+mutation { signIn(input: { email: "...", password: "..." }) { accessToken expiresIn user { uuid } } }
+mutation { signInConsole(input: { email: "...", password: "..." }) { accessToken expiresIn user { uuid } } }
 mutation { refreshToken { accessToken expiresIn } }   # lee la cookie
 mutation { logout { status message } }
 mutation { logoutAll { status message } }
@@ -99,7 +100,8 @@ query    { myTenants { uuid isOwner role { name code } } }
 | Método | Ruta | Descripción |
 |---|---|---|
 | POST | `/auth/register` | Registro + sesión |
-| POST | `/auth/login` | Inicio de sesión |
+| POST | `/auth/sign-in` | Inicio de sesión de una tienda |
+| POST | `/auth/sign-in-console` | Inicio de sesión del console |
 | POST | `/auth/refresh` | Rota el access token con la cookie |
 | POST | `/auth/logout` | Cierra la sesión actual |
 | POST | `/auth/logout-all` | Cierra todas las sesiones (requiere Bearer) |
@@ -107,6 +109,67 @@ query    { myTenants { uuid isOwner role { name code } } }
 | GET | `/auth/sessions` | Sesiones activas (requiere Bearer) |
 
 Todos los endpoints REST de `/auth` están bajo el perfil de rate limiting `auth` (30 peticiones / 15 min en producción).
+
+## Dos puertas de entrada
+
+El inicio de sesión está partido en dos mutaciones, una por aplicación:
+
+| Mutación | Quién entra | Alcance del rol exigido |
+|---|---|---|
+| `signIn` | Dueño y vendedor de una tienda | `STORE` |
+| `signInConsole` | Personal de Nicore | `SYSTEM` |
+
+Ambas reciben `LoginInput` y devuelven `AuthResponse`. La diferencia está en
+`resolveTenant`, que además de exigir que la membresía sea suya y esté activa,
+**filtra por el alcance del rol**.
+
+**Por qué son dos y no una bandera.** Son dos aplicaciones distintas en dos
+puertos distintos, y cada una pide la suya. Sin el filtro, un dueño de tienda
+que entrara al console recibiría un token perfectamente válido y solo fallaría
+más tarde, consulta por consulta, contra `PlatformAdminGuard` — un panel entero
+cargando en blanco en lugar de un mensaje al iniciar sesión.
+
+**El orden importa.** La comprobación de alcance va *después* de validar la
+contraseña. Antes sería una fuga: cualquiera podría averiguar qué correos son de
+plataforma probándolos en el console y comparando los mensajes. Después no lo
+es, porque quien recibe el mensaje ya demostró que la cuenta es suya.
+
+Verificado con las cuatro combinaciones:
+
+```
+El superadministrador
+  en signInConsole : entra
+  en signIn        : "El usuario no tiene ninguna tienda activa"
+
+La dueña de tienda
+  en signIn        : entra
+  en signInConsole : "Esta cuenta no es de personal de plataforma"
+
+Credenciales malas
+  clave equivocada : "Credenciales inválidas"
+  correo inexistente: "Credenciales inválidas"   ← el mismo mensaje, sin enumeración
+```
+
+`signInConsole` **no comprueba suspensión**: la suspensión es de tiendas que no
+pagaron, y quien cobra no se suspende a sí mismo.
+
+## Sembrar el usuario de plataforma
+
+El console no sirve de nada sin una cuenta `SYSTEM`, y no se puede crear por
+`register` —que siempre da `OWNER`—. Se siembra con un script:
+
+```bash
+SYSTEM_EMAIL=admin@nicore.ni SYSTEM_PASSWORD=... yarn seed:system
+```
+
+Es un script y **no una migración** porque lleva una contraseña: una migración
+se ejecuta igual en todos los entornos y queda en el repositorio, y una
+credencial de administrador no puede vivir ahí. Aquí se toma del entorno y se
+corre a mano, una vez, donde haga falta.
+
+Crea el usuario y su membresía `SYSTEM` en una transacción, exige al menos 12
+caracteres de contraseña —esta cuenta abre la administración de todas las
+tiendas— y es idempotente: si el correo ya existe, no lo toca.
 
 ## Proteger un resolver
 
