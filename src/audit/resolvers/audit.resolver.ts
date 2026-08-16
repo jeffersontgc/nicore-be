@@ -6,7 +6,9 @@ import { Tenant } from '../../common/tenant/tenant.decorator';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchAuditLogsArgs } from '../dto/fetch-audit-logs.args';
 import { AuditLog } from '../entities/audit-log.entity';
+import { AuditActor } from '../models/audit-actor';
 import { AuditLogsPaginated } from '../models/audit';
+import { AuditAction } from '../../utils/enums';
 import { AuditService } from '../services/audit.service';
 
 /**
@@ -34,5 +36,26 @@ export class AuditResolver {
     @Args('uuid', { type: () => String }) uuid: string,
   ) {
     return this.auditService.findOne(scope, uuid);
+  }
+
+  // ─── Catálogos para los filtros ─────────────────────────────────────────────
+  //
+  // Salen de lo que esta tienda tiene registrado, no del enum ni de la tabla de
+  // usuarios: un desplegable lleno de opciones que nunca devuelven nada es peor
+  // que no tener filtro.
+
+  @Query(() => [AuditAction], { name: 'myAuditActions' })
+  myAuditActions(@Tenant() scope: TenantScope): Promise<AuditAction[]> {
+    return this.auditService.findActions(scope);
+  }
+
+  @Query(() => [String], { name: 'myAuditEntityTypes' })
+  myAuditEntityTypes(@Tenant() scope: TenantScope): Promise<string[]> {
+    return this.auditService.findEntityTypes(scope);
+  }
+
+  @Query(() => [AuditActor], { name: 'myAuditActors' })
+  myAuditActors(@Tenant() scope: TenantScope): Promise<AuditActor[]> {
+    return this.auditService.findActors(scope);
   }
 }

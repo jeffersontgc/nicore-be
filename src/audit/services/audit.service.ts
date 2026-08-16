@@ -1,7 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import {
+  Between,
+  FindOptionsWhere,
+  ILike,
+  In,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Repository,
+} from 'typeorm';
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { AuditAction } from '../../utils/enums';
 import { FetchAuditLogsArgs } from '../dto/fetch-audit-logs.args';
 import { AuditLog } from '../entities/audit-log.entity';
 
@@ -17,12 +26,26 @@ export class AuditService {
   ) {}
 
   /**
-   * Lista registros de auditoría con paginación estándar, búsqueda por tipo
-   * de entidad o descripción y filtros por acción, actor y entidad afectada.
+   * Lista registros de auditoría, paginados y filtrables.
+   *
+   * **Trae las relaciones.** Sin `user` y `storeBranch`, cada fila del listado
+   * decía qué pasó pero no quién ni dónde — que son las dos primeras preguntas
+   * de cualquier auditoría. El coste es un `JOIN` por página, no por fila.
    */
   async findAll(scope: TenantScope, args: FetchAuditLogsArgs) {
-    const { page, take, search, action, actorType, entityType, entityId } =
-      args;
+    const {
+      page,
+      take,
+      search,
+      action,
+      actorType,
+      entityType,
+      entityId,
+      userUuid,
+      branchUuid,
+      dateFrom,
+      dateTo,
+    } = args;
     const skip = (page - 1) * take;
 
     // El alcance va primero y no es negociable: cualquier filtro posterior
@@ -36,6 +59,9 @@ export class AuditService {
       ...(actorType && { actorType }),
       ...(entityType && { entityType }),
       ...(entityId && { entityId }),
+      ...(userUuid && { user: { uuid: userUuid } }),
+      ...(branchUuid && { storeBranch: { uuid: branchUuid } }),
+      ...this.dateRange(dateFrom, dateTo),
     };
 
     const where = search
@@ -47,6 +73,7 @@ export class AuditService {
 
     const [data, total] = await this.auditLogsRepo.findAndCount({
       where,
+      relations: { user: true, storeBranch: true },
       skip,
       take,
       order: { createdAt: 'DESC' },
@@ -82,5 +109,109 @@ export class AuditService {
       );
     }
     return auditLog;
+  }
+  /**
+   * Catálogo de acciones que **esta tienda tiene de verdad**.
+   *
+   * No se devuelve el enum entero a propósito: de las 24 acciones posibles una
+   * pulpería produce cinco o seis, y un desplegable con dieciocho opciones que
+   * nunca devuelven nada es peor que no tener filtro.
+   */
+  async findActions(scope: TenantScope): Promise<AuditAction[]> {
+    const rows: Array<{ action: AuditAction }> = await this.auditLogsRepo
+      .createQueryBuilder('log')
+      // `.distinct(true)` y no 'DISTINCT …' dentro del select: escrito a mano,
+      // TypeORM no traduce la propiedad a su columna y el SQL sale inválido.
+      .select('log.action', 'action')
+      .distinct(true)
+      .where('log.storeId IN (:...storeIds)', {
+        storeIds: scope.effectiveStoreIds,
+      })
+      .orderBy('log.action', 'ASC')
+      .getRawMany();
+
+    return rows.map((row) => row.action);
+  }
+
+  /** Igual, para los tipos de entidad. */
+  async findEntityTypes(scope: TenantScope): Promise<string[]> {
+    const rows: Array<{ entityType: string }> = await this.auditLogsRepo
+      .createQueryBuilder('log')
+      .select('log.entityType', 'entityType')
+      .distinct(true)
+      .where('log.storeId IN (:...storeIds)', {
+        storeIds: scope.effectiveStoreIds,
+      })
+      .orderBy('log.entityType', 'ASC')
+      .getRawMany();
+
+    return rows.map((row) => row.entityType);
+  }
+
+  /**
+   * Quiénes aparecen en la auditoría de esta tienda.
+   *
+   * Sale de los propios registros y no de la lista de usuarios: interesa quien
+   * dejó rastro, incluido alguien que ya no trabaja ahí. Un desplegable con los
+   * usuarios actuales dejaría fuera justamente al que se busca.
+   */
+  async findActors(
+    scope: TenantScope,
+  ): Promise<Array<{ uuid: string; name: string }>> {
+    const rows: Array<{ uuid: string; firstname: string; lastname: string; email: string }> =
+      await this.auditLogsRepo
+        .createQueryBuilder('log')
+        .innerJoin('log.user', 'u')
+        .select('u.uuid', 'uuid')
+        .addSelect('u.firstname', 'firstname')
+        .addSelect('u.lastname', 'lastname')
+        .addSelect('u.email', 'email')
+        .distinct(true)
+        .where('log.storeId IN (:...storeIds)', {
+          storeIds: scope.effectiveStoreIds,
+        })
+        .orderBy('u.firstname', 'ASC')
+        .getRawMany();
+
+    return rows.map((row) => ({
+      uuid: row.uuid,
+      name:
+        [row.firstname, row.lastname].filter(Boolean).join(' ').trim() ||
+        row.email,
+    }));
+  }
+
+  /**
+   * Traduce el rango de fechas al `where`.
+   *
+   * `YYYY-MM-DD` se interpreta como **día natural en la hora del servidor**, no
+   * como medianoche UTC. La diferencia no es teórica: `new Date("2026-08-16")`
+   * es medianoche UTC, que en Nicaragua (UTC-6) son las seis de la tarde del
+   * día 15. Aplicarle `setHours(23,59)` --que trabaja en local-- devolvía el 15
+   * a las 23:59, o sea el 16 a las 05:59 UTC: el filtro respondía sin error y se
+   * comía casi toda la jornada. Costó un caso de prueba verlo, porque un rango
+   * que devuelve de menos parece un día tranquilo.
+   *
+   * El "hasta" incluye el día entero: quien escribe una fecha espera que ese
+   * día entre completo.
+   */
+  private dateRange(
+    from?: string,
+    to?: string,
+  ): FindOptionsWhere<AuditLog> | Record<string, never> {
+    if (!from && !to) return {};
+
+    /** Una fecha sin hora se ancla al día local; una con hora se respeta. */
+    const atLocal = (value: string, endOfDay: boolean): Date =>
+      /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? new Date(value + 'T' + (endOfDay ? '23:59:59.999' : '00:00:00.000'))
+        : new Date(value);
+
+    const start = from ? atLocal(from, false) : undefined;
+    const end = to ? atLocal(to, true) : undefined;
+
+    if (start && end) return { createdAt: Between(start, end) };
+    if (start) return { createdAt: MoreThanOrEqual(start) };
+    return { createdAt: LessThanOrEqual(end as Date) };
   }
 }

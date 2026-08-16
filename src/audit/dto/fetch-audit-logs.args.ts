@@ -2,6 +2,7 @@ import { ArgsType, Field, Int } from '@nestjs/graphql';
 import {
   IsEnum,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
@@ -10,7 +11,13 @@ import {
 import { AuditAction, AuditActorType } from '../../utils/enums';
 
 /**
- * Argumentos de consulta para el listado paginado de registros de auditoría.
+ * Argumentos del registro de auditoría de una tienda.
+ *
+ * Los filtros no son una lista de campos: son **las preguntas que alguien se
+ * hace cuando algo no cuadra**. "¿Quién cambió este precio?" pide filtrar por
+ * entidad y por persona; "¿qué pasó el sábado?" pide un rango de fechas; "¿qué
+ * hizo este vendedor?" pide filtrar por usuario. Sin esas cuatro, un listado de
+ * auditoría se convierte en un muro de líneas que nadie recorre.
  */
 @ArgsType()
 export class FetchAuditLogsArgs {
@@ -61,4 +68,43 @@ export class FetchAuditLogsArgs {
   @IsString()
   @Field(() => String, { nullable: true })
   entityId?: string;
+
+  /**
+   * Quién lo hizo.
+   *
+   * Es la pregunta más frecuente de una auditoría y era la que no se podía
+   * responder: sin este filtro había que leer línea por línea.
+   */
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  userUuid?: string;
+
+  /**
+   * En qué sucursal.
+   *
+   * Con varias sucursales abiertas, "quién tocó esto" casi siempre viene
+   * acompañado de "y dónde".
+   */
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  branchUuid?: string;
+
+  /** Desde, inclusive. Fecha ISO. */
+  @IsOptional()
+  @IsISO8601()
+  @Field(() => String, { nullable: true })
+  dateFrom?: string;
+
+  /**
+   * Hasta, inclusive.
+   *
+   * El servicio la lleva al final del día: quien escribe una fecha espera que
+   * ese día entre entero, no que corte a medianoche y se pierda la jornada.
+   */
+  @IsOptional()
+  @IsISO8601()
+  @Field(() => String, { nullable: true })
+  dateTo?: string;
 }
