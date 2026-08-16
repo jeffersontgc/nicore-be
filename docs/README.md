@@ -10,6 +10,8 @@
 | [multi-tenant.md](./multi-tenant.md) | Aislamiento por tienda: cómo se autoriza y se acota cada consulta |
 | [plans-and-billing.md](./plans-and-billing.md) | Planes, visibilidad de módulos por tipo de negocio, suspensión y cobranza presencial |
 | [cash-register.md](./cash-register.md) | Caja: qué entra y qué no, arqueo por turno y corte del día |
+| [sales-history.md](./sales-history.md) | Historial de ventas del dueño: mes → día → persona, y las reglas que dan números mal si se ignoran |
+| [taxes.md](./taxes.md) | IVA: interruptor por tienda, precio inclusivo y la mezcla de exentos y gravados |
 | [barcodes.md](./barcodes.md) | Códigos de barras: varios por variante, el escaneo y qué se dejó fuera |
 | [store-credit.md](./store-credit.md) | **Diseño acordado, sin implementar.** Fiado: cuenta por tienda, movimiento por sucursal, límites y abonos |
 | [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 19 módulos de dominio |

@@ -79,6 +79,27 @@ export class StoreSetting {
   @Field(() => Boolean)
   cashSessionPerUser: boolean;
 
+  /**
+   * Si la tienda traslada impuesto en sus ventas.
+   *
+   * En `false` —el valor por defecto— el impuesto no existe para esa tienda:
+   * ni se calcula ni se muestra. Es el caso de la pulpería de cuota fija, que
+   * paga una cuota mensual y no traslada IVA; mostrarle "IVA: C$0.00" en el
+   * ticket parece un fallo del sistema.
+   *
+   * En `true` el impuesto se resuelve **por producto** (`product_variant_taxes`)
+   * y no por tienda: un mismo negocio vende arroz exento y gaseosa gravada en
+   * el mismo ticket. Ver `Tax.isInclusive` para si el precio del estante ya lo
+   * incluye.
+   *
+   * No tiene override por sucursal: el régimen fiscal es de la persona
+   * jurídica, y dos sucursales de la misma tienda no pueden estar en regímenes
+   * distintos.
+   */
+  @Column({ name: 'tax_enabled', type: 'boolean', default: false })
+  @Field(() => Boolean)
+  taxEnabled: boolean;
+
   /** Habilita el cálculo de comisiones para vendedores. */
   @Column({ name: 'commission_enabled', type: 'boolean', default: false })
   @Field(() => Boolean)

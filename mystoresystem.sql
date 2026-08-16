@@ -635,6 +635,7 @@ CREATE TABLE "store_settings" (
   "store_id" bigint NOT NULL,
   "allow_negative_stock" boolean NOT NULL DEFAULT false,
   "allow_credit_sales" boolean NOT NULL DEFAULT false,
+  "tax_enabled" boolean NOT NULL DEFAULT false,
   "default_credit_limit" numeric(15,2) NOT NULL DEFAULT 0,
   "cash_session_per_user" boolean NOT NULL DEFAULT true,
   "commission_enabled" boolean NOT NULL DEFAULT false,
@@ -2637,6 +2638,13 @@ CREATE INDEX ON "sales" ("accounting_journal_entry_id");
 
 CREATE UNIQUE INDEX ON "sales" ("store_branch_id", "sale_number");
 
+-- Historial de finanzas: recorrido por mes y día. Ver docs/finance-history.md
+CREATE INDEX "idx_sales_store_completed" ON "sales" ("store_id", "completed_at");
+
+CREATE INDEX "idx_sales_branch_completed" ON "sales" ("store_branch_id", "completed_at");
+
+CREATE INDEX "idx_sales_created_by_completed" ON "sales" ("created_by", "completed_at");
+
 CREATE INDEX ON "sale_items" ("sale_id");
 
 CREATE INDEX ON "sale_items" ("product_variant_id");
@@ -2679,11 +2687,15 @@ CREATE INDEX ON "sale_returns" ("return_number");
 
 CREATE UNIQUE INDEX ON "sale_returns" ("store_branch_id", "return_number");
 
+CREATE INDEX "idx_sale_returns_store_created" ON "sale_returns" ("store_id", "created_at");
+
 CREATE UNIQUE INDEX ON "customer_credit_accounts" ("store_id", "customer_id");
 
 CREATE INDEX ON "customer_credit_transactions" ("store_branch_id");
 
 CREATE INDEX ON "customer_credit_transactions" ("due_date");
+
+CREATE INDEX "idx_credit_tx_branch_created" ON "customer_credit_transactions" ("store_branch_id", "created_at");
 
 CREATE INDEX ON "cash_registers" ("store_id");
 

@@ -1,0 +1,114 @@
+# 🧾 Impuestos
+
+Cómo se resuelve el IVA en las ventas de una tienda.
+
+> **Estado: modelo completo.** Las tablas existen y el interruptor por tienda se
+> agregó en la migración `1755800000000-StoreTaxEnabled`. Falta el cálculo en la
+> venta, que se hará con las mutaciones del punto de venta.
+
+## Tres preguntas, tres lugares distintos
+
+| Pregunta | Dónde vive | Por qué ahí |
+|---|---|---|
+| ¿Esta tienda traslada impuesto? | `store_settings.tax_enabled` | Es el régimen fiscal, y es de la tienda entera |
+| ¿Este producto lleva impuesto? | `product_variant_taxes` | Un mismo negocio vende exentos y gravados |
+| ¿El precio ya lo incluye? | `taxes.is_inclusive` | Depende de si vende al detalle o al por mayor |
+
+Separarlas importa: si el impuesto fuera una sola bandera de tienda, una
+pulpería no podría vender arroz exento y gaseosa gravada, que es exactamente lo
+que hace todos los días.
+
+## 1. La mayoría de las pulperías no cobran IVA
+
+Están en **cuota fija**: pagan una cuota mensual y no trasladan impuesto ni
+emiten factura con desglose.
+
+Para esas tiendas `tax_enabled` es `false` y el impuesto **no debe existir en la
+interfaz**. Nada de una línea "IVA: C$0.00" en el ticket: un cero donde no
+corresponde nada parece un fallo del sistema, y el dueño llama a preguntar.
+
+**El valor por defecto es `false`.** El giro más común del producto no cobra
+impuesto, así que encenderlo tiene que ser un acto deliberado. Al revés, una
+tienda de cuota fija arrancaría cobrando de más — un error que se descubre
+tarde y con el cliente enojado.
+
+### Sin override por sucursal
+
+`allow_credit_sales` y `cash_session_per_user` sí tienen override en
+`branch_settings`, porque son preferencias de operación y una sucursal grande
+puede querer algo distinto.
+
+El régimen fiscal no. Es de la persona jurídica, y dos sucursales de la misma
+tienda no pueden estar en regímenes distintos. Hacerlo configurable por sucursal
+solo permitiría construir un estado imposible.
+
+## 2. El precio del estante ya incluye el impuesto
+
+Es donde se rompen los puntos de venta mal hechos.
+
+En comercio al detalle el precio que ve el cliente **ya lleva el impuesto
+dentro**. Ve C$100 y paga C$100. El comprobante lo desglosa hacia atrás:
+
+```
+Subtotal    86.96
+IVA 15%     13.04
+Total      100.00
+```
+
+Con `is_inclusive = false` el cajero teclea 100 y el total sale **115**. El
+cliente que leyó el precio en el estante discute, y tiene razón.
+
+| Giro | `is_inclusive` |
+|---|---|
+| Pulpería, farmacia, ropa, calzado, restaurante | `true` — precio de estante |
+| Distribuidora que cotiza al por mayor | `false` — se agrega al final |
+
+## 3. Exentos y gravados en el mismo ticket
+
+Lo específico de una pulpería: vende las dos cosas en la misma venta.
+
+Arroz, frijoles, azúcar y aceite son canasta básica y van exentos. La gaseosa,
+los cigarros y la cerveza van gravados. Por eso el impuesto se resuelve por
+variante (`product_variant_taxes`) y lo aplicado queda por línea
+(`sale_item_taxes`).
+
+Un ticket real:
+
+```
+Arroz 1 lb        28.00      exento
+Aceite 1 L        92.00      exento
+Coca-Cola 1.5     45.00      grav.
+─────────────────────────────────
+Gravado           39.13
+IVA 15%            5.87
+Exento           120.00
+Total            165.00
+```
+
+## Cómo se le pregunta al dueño
+
+Un dueño de pulpería no sabe qué significa "inclusivo". No se le pregunta eso.
+
+> **¿El precio que ponés en el estante es lo que paga el cliente?**
+
+Es la misma pregunta en su idioma, y la contesta sin dudar.
+
+## Qué NO hace el sistema
+
+**No decide qué productos están exentos.** Esa lista la fija la ley, cambia con
+el tiempo, y equivocarse le trae un problema al dueño, no a nosotros. El sistema
+deja que él marque qué lleva impuesto; cuáles son se lo dice su contador.
+
+Por lo mismo, **no se precarga una lista de exentos** al dar de alta una tienda.
+Un dato legal precargado se convierte en verdad para quien lo recibe.
+
+## Tablas
+
+| Tabla | Contenido |
+|---|---|
+| `store_settings.tax_enabled` | Si la tienda traslada impuesto |
+| `taxes` | Los impuestos de la tienda: código, nombre, `rate`, `is_inclusive` |
+| `product_variant_taxes` | Qué impuesto lleva cada variante |
+| `sale_items.tax_amount` | Impuesto de la línea |
+| `sale_item_taxes` | Desglose por impuesto de cada línea |
+| `store_settings.default_tax_id` | El que se propone al dar de alta un producto |
