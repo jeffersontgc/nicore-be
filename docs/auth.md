@@ -89,7 +89,10 @@ mutation { refreshToken { accessToken expiresIn } }   # lee la cookie
 mutation { logout { status message } }
 mutation { logoutAll { status message } }
 mutation { changePassword(input: { currentPassword: "...", newPassword: "..." }) { status } }
+mutation { forgotPassword(input: { email: "..." }) { status message } }
+mutation { resetPassword(input: { token: "...", newPassword: "..." }) { status message } }
 mutation { revokeSession(uuid: "...") { status } }
+query    { passwordResetTokenValid(token: "...") }
 query    { mySessions { uuid deviceName ipAddress lastUsedAt } }
 query    { me { uuid firstname email } }
 query    { myTenants { uuid isOwner role { name code } } }
@@ -106,9 +109,52 @@ query    { myTenants { uuid isOwner role { name code } } }
 | POST | `/auth/logout` | Cierra la sesión actual |
 | POST | `/auth/logout-all` | Cierra todas las sesiones (requiere Bearer) |
 | POST | `/auth/change-password` | Cambia la contraseña (requiere Bearer) |
+| POST | `/auth/forgot-password` | Manda el enlace de restablecimiento |
+| POST | `/auth/reset-password` | Canjea el token por una contraseña nueva |
+| GET | `/auth/reset-password/valid` | Dice si un token sigue sirviendo |
 | GET | `/auth/sessions` | Sesiones activas (requiere Bearer) |
 
-Todos los endpoints REST de `/auth` están bajo el perfil de rate limiting `auth` (30 peticiones / 15 min en producción).
+Todos los endpoints REST de `/auth` están bajo el perfil de rate limiting `auth` (30 peticiones / 15 min en producción). Los tres de restablecimiento van bajo `strict` (15 / 15 min): sin ese freno son un cañón de correo apuntable a cualquier dirección.
+
+## Restablecimiento de contraseña
+
+Un dueño o un vendedor que olvidó su clave pide un enlace desde
+`/auth/forgot-password` en la aplicación de tienda, le llega un correo con un
+token y elige la nueva en `/auth/reset-password`.
+
+```
+forgotPassword(email)
+  └─ ¿existe y está activa la cuenta?  ── no ──▶ responde igual, no hace nada
+       │ sí
+       ├─ quema los tokens vivos del usuario
+       ├─ guarda el SHA-256 de 32 bytes aleatorios, con vencimiento a 1 hora
+       └─ manda el correo (sin esperarlo)
+
+resetPassword(token, nueva)
+  └─ UPDATE … WHERE used_at IS NULL AND expires_at > now()   ── 0 filas ──▶ error
+       │ 1 fila
+       ├─ guarda la contraseña nueva
+       ├─ revoca TODAS las sesiones abiertas
+       └─ escribe el registro de auditoría PASSWORD_RESET
+```
+
+Las decisiones que importan, todas de seguridad:
+
+| Decisión | Por qué |
+|---|---|
+| `forgotPassword` responde lo mismo exista o no la cuenta | Si no, el formulario sería un comprobador de correos: se podría averiguar qué direcciones tienen cuenta y pasar a probarles contraseñas |
+| El correo se manda **sin `await`** | Aparte de responder antes, evita que el tiempo delate lo que el mensaje calla: media respuesta más lenta cuando la cuenta existe permite el mismo enumerado con un cronómetro |
+| El token se guarda con **SHA-256, no bcrypt** | bcrypt no se puede indexar —su sal va dentro del hash— y su lentitud solo sirve contra secretos que se pueden adivinar. Aquí son 256 bits aleatorios |
+| El canje es un `UPDATE` condicional, no leer-y-escribir | Dos pestañas con el mismo enlace pasarían las dos la comprobación de "sin usar" antes de que ninguna lo marcara |
+| Un solo mensaje para "no existe", "ya se usó" y "venció" | Distinguirlos le diría a quien prueba tokens al azar cuándo acertó uno |
+| Restablecer **revoca todas las sesiones** | Quien restablece suele sospechar que alguien más entró; dejar viva la sesión del intruso vaciaría de sentido el cambio |
+| Una cuenta inactiva no recibe enlace | Recuperar la contraseña no puede ser la puerta de atrás para revivir un acceso que alguien cerró a propósito |
+
+`passwordResetTokenValid` existe para que la pantalla compruebe el enlace al
+abrirse. Sin ella, alguien escribiría dos veces una contraseña nueva y solo al
+enviar se enteraría de que el enlace había vencido.
+
+El correo y su proveedor están en [`environment.md`](./environment.md).
 
 ## Dos puertas de entrada
 

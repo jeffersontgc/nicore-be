@@ -1,12 +1,19 @@
 import { Resolver, Mutation, Query, Args, Context } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
 import { AuthService } from './auth.service';
 import type { AuthTokens, SessionMetadata } from './auth.service';
+import { PasswordResetService } from './password-reset.service';
 import { RegisterInput } from './dto/register.input';
 import { LoginInput } from './dto/login.input';
 import { ChangePasswordInput } from './dto/change-password.input';
+import { ForgotPasswordInput } from './dto/forgot-password.input';
+import { ResetPasswordInput } from './dto/reset-password.input';
+import { GqlThrottlerGuard } from './guards/gql-throttler.guard';
+import { ReqInfo } from '../audit/decorators/request-info.decorator';
+import type { RequestInfo } from '../audit/decorators/request-info.decorator';
 import { AuthResponse } from './models/auth-response.model';
 import { AccessTokenResponse } from './models/access-token.model';
 import { GqlAuthGuard } from './guards/gql-auth.guard';
@@ -34,6 +41,7 @@ export class AuthResolver {
   constructor(
     private readonly authService: AuthService,
     private readonly suspensionService: SuspensionService,
+    private readonly passwordResetService: PasswordResetService,
   ) {}
 
   // ─── Registro e inicio de sesión ────────────────────────────────────────────
@@ -116,6 +124,57 @@ export class AuthResolver {
     const result = await this.authService.logoutAll(user.uuid);
     clearRefreshCookie(ctx.res);
     return result;
+  }
+
+  // ─── Recuperación de contraseña ─────────────────────────────────────────────
+
+  /**
+   * Pide el enlace de restablecimiento.
+   *
+   * Va con el perfil `strict` —15 peticiones cada 15 minutos por IP— y no con
+   * `auth`: sin freno, esta mutación es un cañón de correo apuntable a
+   * cualquier dirección, y gastaría la cuota diaria del relé en minutos.
+   *
+   * Responde lo mismo exista o no la cuenta. Ver `PasswordResetService`.
+   */
+  @Mutation(() => SuccessResponse)
+  @UseGuards(GqlThrottlerGuard)
+  @Throttle({ strict: {} })
+  forgotPassword(
+    @Args('input') input: ForgotPasswordInput,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.passwordResetService.requestReset(input.email, request);
+  }
+
+  /** Canjea el token del correo y deja la contraseña nueva. */
+  @Mutation(() => SuccessResponse)
+  @UseGuards(GqlThrottlerGuard)
+  @Throttle({ strict: {} })
+  resetPassword(
+    @Args('input') input: ResetPasswordInput,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.passwordResetService.reset(
+      input.token,
+      input.newPassword,
+      request,
+    );
+  }
+
+  /**
+   * Dice si el enlace sigue sirviendo, sin canjearlo.
+   *
+   * La pantalla lo consulta al abrirse: sin esto, alguien escribiría dos veces
+   * una contraseña nueva para enterarse al enviar de que el enlace ya venció.
+   */
+  @Query(() => Boolean, { name: 'passwordResetTokenValid' })
+  @UseGuards(GqlThrottlerGuard)
+  @Throttle({ strict: {} })
+  passwordResetTokenValid(
+    @Args('token', { type: () => String }) token: string,
+  ): Promise<boolean> {
+    return this.passwordResetService.isValid(token);
   }
 
   // ─── Gestión de la cuenta y sesiones ────────────────────────────────────────

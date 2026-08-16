@@ -19,6 +19,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DatabaseModule } from './database/database.module';
 import { TenantModule } from './common/tenant/tenant.module';
+import { MailModule } from './mail/mail.module';
 import config from './config';
 
 // Módulos transversales
@@ -68,9 +69,21 @@ import { DashboardsModule } from './dashboards/dashboards.module';
         JWT_REFRESH_SECRET: Joi.string().min(32).required(),
         JWT_REFRESH_EXPIRATION: Joi.string().default('7d'),
         FRONTEND_URL: Joi.string().default('http://localhost:3001'),
+        // Se valida aparte de FRONTEND_URL porque aquella acepta varios
+        // orígenes separados por coma y esta tiene que ser una sola dirección:
+        // es la base de los enlaces que se mandan por correo.
+        STORE_URL: Joi.string().uri().optional(),
         REDIS_HOST: Joi.string().default('localhost'),
         REDIS_PORT: Joi.number().default(6379),
         REDIS_PASSWORD: Joi.string().allow('').default(''),
+        MAIL_DRIVER: Joi.string().valid('log', 'smtp').default('log'),
+        MAIL_HOST: Joi.string().default('smtp-relay.brevo.com'),
+        MAIL_PORT: Joi.number().default(587),
+        MAIL_USER: Joi.string().allow('').default(''),
+        MAIL_PASSWORD: Joi.string().allow('').default(''),
+        MAIL_FROM: Joi.string().email().default('no-responder@nicore.ni'),
+        MAIL_FROM_NAME: Joi.string().default('Nicore'),
+        PASSWORD_RESET_TTL_MINUTES: Joi.number().min(5).max(1440).default(60),
       }),
     }),
     // GraphQL en modo code-first
@@ -135,6 +148,9 @@ import { DashboardsModule } from './dashboards/dashboards.module';
     }),
 
     // Transversales
+    // MailModule va antes que AuthModule porque es global y este lo usa para
+    // el correo de restablecimiento.
+    MailModule,
     TenantModule,
     AuthModule,
     RealtimeModule,

@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -13,9 +14,12 @@ import type { Request, Response } from 'express';
 
 import { AuthService } from './auth.service';
 import type { AuthTokens, SessionMetadata } from './auth.service';
+import { PasswordResetService } from './password-reset.service';
 import { RegisterInput } from './dto/register.input';
 import { LoginInput } from './dto/login.input';
 import { ChangePasswordInput } from './dto/change-password.input';
+import { ForgotPasswordInput } from './dto/forgot-password.input';
+import { ResetPasswordInput } from './dto/reset-password.input';
 import { AuthResponse } from './models/auth-response.model';
 import { AccessTokenResponse } from './models/access-token.model';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -38,7 +42,10 @@ import { SuccessResponse } from '../utils/models/success';
 @UseGuards(ThrottlerGuard)
 @Throttle({ auth: {} })
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordResetService: PasswordResetService,
+  ) {}
 
   @Post('register')
   @ApiOperation({ summary: 'Registra un usuario y abre sesión' })
@@ -116,6 +123,45 @@ export class AuthController {
     const result = await this.authService.logoutAll(user.uuid);
     clearRefreshCookie(res);
     return result;
+  }
+
+  @Post('forgot-password')
+  @Throttle({ strict: {} })
+  @ApiOperation({
+    summary: 'Envía el enlace de restablecimiento al correo de la cuenta',
+    description:
+      'Responde lo mismo exista o no la cuenta, para que no se pueda usar como comprobador de correos.',
+  })
+  forgotPassword(
+    @Body() input: ForgotPasswordInput,
+    @Req() req: Request,
+  ): Promise<SuccessResponse> {
+    return this.passwordResetService.requestReset(input.email, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Post('reset-password')
+  @Throttle({ strict: {} })
+  @ApiOperation({ summary: 'Canjea el token del correo por una contraseña nueva' })
+  resetPassword(
+    @Body() input: ResetPasswordInput,
+    @Req() req: Request,
+  ): Promise<SuccessResponse> {
+    return this.passwordResetService.reset(input.token, input.newPassword, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Get('reset-password/valid')
+  @Throttle({ strict: {} })
+  @ApiOperation({ summary: 'Dice si un token de restablecimiento sigue sirviendo' })
+  passwordResetTokenValid(
+    @Query('token') token: string,
+  ): Promise<boolean> {
+    return this.passwordResetService.isValid(token ?? '');
   }
 
   @Post('change-password')

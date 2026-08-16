@@ -9,7 +9,54 @@ Copia `.env.example` a `.env` y ajusta los valores. Todas las variables se valid
 | `NODE_ENV` | no | `development` | En `production` se activan HSTS, CSP, CORS estricto, cookies `secure` y rate limiting |
 | `PORT` | no | `3000` | Puerto HTTP |
 | `FRONTEND_URL` | no | `http://localhost:3001` | Orígenes permitidos por CORS. Acepta varios separados por coma |
+| `STORE_URL` | no | primer origen de `FRONTEND_URL` | Base de los enlaces que se mandan por correo. **Una sola dirección** |
 | `GRAPHQL_PLAYGROUND` | no | — | `1` habilita playground e introspección. Déjalo apagado en producción |
+
+`STORE_URL` existe aparte de `FRONTEND_URL` porque aquella admite una lista y
+esta tiene que ser una sola dirección: pegarle `/auth/reset-password` a
+`"http://a,http://b"` produce un enlace roto, y el fallo solo se vería en la
+bandeja de quien lo recibe. Mientras haya un solo origen no hace falta definirla.
+
+## Correo saliente
+
+| Variable | Obligatoria | Default | Descripción |
+|---|---|---|---|
+| `MAIL_DRIVER` | no | `log` | `log` escribe el correo en la consola sin enviarlo; `smtp` envía de verdad |
+| `MAIL_HOST` | no | `smtp-relay.brevo.com` | Servidor SMTP |
+| `MAIL_PORT` | no | `587` | `465` usa TLS implícito; cualquier otro arranca con STARTTLS |
+| `MAIL_USER` | con `smtp` | — | Login SMTP del proveedor |
+| `MAIL_PASSWORD` | con `smtp` | — | Clave SMTP |
+| `MAIL_FROM` | no | `no-responder@nicore.ni` | Remitente. **Tiene que estar verificado en el proveedor** |
+| `MAIL_FROM_NAME` | no | `Nicore` | Nombre que se ve en la bandeja |
+
+El valor por defecto es `log` a propósito: en desarrollo nadie quiere gastar la
+cuota diaria del relé ni mandarle correos de prueba a direcciones reales, y con
+`log` el enlace de restablecimiento aparece en la consola listo para copiar.
+
+### Por qué Brevo, y cómo se cambia
+
+Se eligió por dos cosas: **300 correos diarios gratis para siempre** y que **no
+exige dominio propio** — basta con verificar la dirección de envío desde su
+panel, incluso una de Gmail. Eso permitía empezar sin esperar a tener el dominio
+de Nicore ni acceso a su DNS.
+
+Se descartó Resend, que tiene mejor SDK, justamente por el dominio: sin uno
+verificado solo deja enviarte correos a vos mismo, así que no se podría probar
+con el dueño de una tienda real. Su límite diario también es más bajo (100).
+
+Como todo va por SMTP estándar con nodemailer, **cambiar de proveedor es cambiar
+estas variables**, no tocar código. Las credenciales de Brevo salen de su panel
+en *SMTP & API → Credenciales SMTP*; `MAIL_USER` es el login que aparece ahí, que
+no es el correo de la cuenta.
+
+Cuando exista el dominio propio, lo que mejora la entregabilidad es añadirle los
+registros SPF y DKIM que el proveedor indique; el código no cambia.
+
+## Restablecimiento de contraseña
+
+| Variable | Obligatoria | Default | Descripción |
+|---|---|---|---|
+| `PASSWORD_RESET_TTL_MINUTES` | no | `60` | Minutos que vive el enlace del correo. Entre 5 y 1440 |
 
 ## PostgreSQL
 
