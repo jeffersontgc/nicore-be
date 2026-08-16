@@ -10,7 +10,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { AuditAction } from '../../utils/enums';
+import { AuditAction, AuditActorType } from '../../utils/enums';
 
 /**
  * Argumentos del registro de auditoría de plataforma.
@@ -43,6 +43,17 @@ export class FetchPlatformAuditArgs {
   @IsEnum(AuditAction)
   @Field(() => AuditAction, { nullable: true })
   action?: AuditAction;
+
+  /**
+   * Quién la hizo: una persona, el propio sistema, la API o una tarea.
+   *
+   * Separa "lo hizo alguien" de "lo hizo un proceso", que es la primera
+   * pregunta cuando algo cambió y nadie recuerda haberlo tocado.
+   */
+  @IsOptional()
+  @IsEnum(AuditActorType)
+  @Field(() => AuditActorType, { nullable: true })
+  actorType?: AuditActorType;
 
   /** Tabla afectada: `stores`, `store_subscriptions`, `platform_charges`… */
   @IsOptional()

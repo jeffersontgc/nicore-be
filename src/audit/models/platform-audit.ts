@@ -1,4 +1,5 @@
 import { Field, Int, ObjectType } from '@nestjs/graphql';
+import { GraphQLJSON } from 'graphql-scalars';
 import { AuditAction, AuditActorType } from '../../utils/enums';
 
 /** Un cambio campo a campo dentro de un registro de auditoría. */
@@ -33,6 +34,8 @@ export class PlatformAuditRow {
   /** Sobre qué tienda. Nulo en acciones que no son de una tienda concreta. */
   @Field(() => String, { nullable: true }) storeUuid?: string | null;
   @Field(() => String, { nullable: true }) storeName?: string | null;
+  /** Sucursal, cuando la acción ocurrió en una concreta. */
+  @Field(() => String, { nullable: true }) branchName?: string | null;
 
   @Field(() => String, { nullable: true }) ipAddress?: string | null;
   @Field(() => String) createdAt: string;
@@ -51,8 +54,25 @@ export class PlatformAuditPaginated {
   @Field(() => Int, { nullable: true }) lastPage: number | null;
 }
 
-/** El detalle: la línea más el diff campo a campo. */
+/**
+ * El detalle: la línea, el diff y el rastro técnico.
+ *
+ * `userAgent`, `requestId` y `metadata` no van en el listado porque ahí serían
+ * ruido —una columna de cadenas de navegador no se lee—, pero sí aquí: son lo
+ * que permite reconstruir una acción concreta cuando hay que explicarla.
+ */
 @ObjectType()
 export class PlatformAuditDetail extends PlatformAuditRow {
   @Field(() => [AuditChangeRow]) changes: AuditChangeRow[];
+
+  /** Desde qué navegador o cliente se hizo. */
+  @Field(() => String, { nullable: true }) userAgent?: string | null;
+  /**
+   * Identificador de la petición. Sirve para cruzar esta acción con las líneas
+   * del log del servidor cuando algo no cuadra.
+   */
+  @Field(() => String, { nullable: true }) requestId?: string | null;
+  /** Lo que la operación quiso dejar anotado y no cabe en un campo fijo. */
+  @Field(() => GraphQLJSON, { nullable: true })
+  metadata?: Record<string, unknown> | null;
 }

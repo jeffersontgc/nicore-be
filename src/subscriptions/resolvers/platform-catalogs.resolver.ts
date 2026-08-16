@@ -2,6 +2,10 @@ import { UseGuards } from '@nestjs/common';
 import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
 
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import {
+  ReqInfo,
+  type RequestInfo,
+} from '../../audit/decorators/request-info.decorator';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
 import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard';
 import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
@@ -53,9 +57,10 @@ export class PlatformCatalogsResolver {
   @Mutation(() => SuccessResponse)
   setBusinessTypeModules(
     @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
     @Args('input') input: SetBusinessTypeModulesInput,
   ): Promise<SuccessResponse> {
-    return this.catalogsService.setBusinessTypeModules(input, user.id);
+    return this.catalogsService.setBusinessTypeModules(input, user.id, request);
   }
 
   /** Enciende o apaga un módulo para las altas nuevas. */

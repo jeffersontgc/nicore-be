@@ -28,9 +28,13 @@ interface AuditRow {
   user_email: string | null;
   store_uuid: string | null;
   store_name: string | null;
+  branch_name: string | null;
   ip_address: string | null;
   created_at: Date | string;
   change_count: string;
+  user_agent?: string | null;
+  request_id?: string | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 /**
@@ -69,6 +73,10 @@ export class PlatformAuditService {
       params.push(action);
       conditions.push(`a.action = $${params.length}`);
     }
+    if (args.actorType) {
+      params.push(args.actorType);
+      conditions.push(`a.actor_type = $${params.length}`);
+    }
     if (entityType) {
       params.push(entityType);
       conditions.push(`a.entity_type = $${params.length}`);
@@ -96,7 +104,8 @@ export class PlatformAuditService {
     const joins = `
         FROM audit_logs a
         LEFT JOIN users u ON u.id = a.user_id
-        LEFT JOIN stores s ON s.id = a.store_id`;
+        LEFT JOIN stores s ON s.id = a.store_id
+        LEFT JOIN store_branches sb ON sb.id = a.store_branch_id`;
     const where = `WHERE ${conditions.join('\n         AND ')}`;
 
     const countRows: { total: string }[] = await this.dataSource.query(
@@ -114,6 +123,7 @@ export class PlatformAuditService {
              TRIM(COALESCE(u.firstname, '') || ' ' || COALESCE(u.lastname, '')) AS user_name,
              u.email AS user_email,
              s.uuid AS store_uuid, s.name AS store_name,
+             sb.name AS branch_name,
              COALESCE(ch.total, 0) AS change_count
         ${joins}
         LEFT JOIN LATERAL (
@@ -146,15 +156,18 @@ export class PlatformAuditService {
       `
       SELECT a.uuid, a.action, a.actor_type, a.entity_type, a.entity_id,
              a.description, a.ip_address, a.created_at,
+             a.user_agent, a.request_id, a.metadata,
              u.uuid AS user_uuid,
              TRIM(COALESCE(u.firstname, '') || ' ' || COALESCE(u.lastname, '')) AS user_name,
              u.email AS user_email,
              s.uuid AS store_uuid, s.name AS store_name,
+             sb.name AS branch_name,
              (SELECT COUNT(*)::int FROM audit_log_changes c
                WHERE c.audit_log_id = a.id) AS change_count
         FROM audit_logs a
         LEFT JOIN users u ON u.id = a.user_id
         LEFT JOIN stores s ON s.id = a.store_id
+        LEFT JOIN store_branches sb ON sb.id = a.store_branch_id
        WHERE a.uuid = $1
       `,
       [uuid],
@@ -176,7 +189,13 @@ export class PlatformAuditService {
       [uuid],
     );
 
-    return { ...this.toRow(row), changes };
+    return {
+      ...this.toRow(row),
+      changes,
+      userAgent: row.user_agent ?? null,
+      requestId: row.request_id ?? null,
+      metadata: row.metadata ?? null,
+    };
   }
 
   /**
@@ -190,6 +209,20 @@ export class PlatformAuditService {
       SELECT DISTINCT entity_type FROM audit_logs ORDER BY entity_type
     `);
     return rows.map((r) => r.entity_type);
+  }
+
+  /**
+   * Las acciones que aparecen en el registro.
+   *
+   * El enum tiene veinticuatro; ofrecerlas todas en un filtro llena el
+   * desplegable de opciones que devuelven cero. Se leen de los datos, igual
+   * que los tipos de entidad.
+   */
+  async findActions(): Promise<AuditAction[]> {
+    const rows: { action: AuditAction }[] = await this.dataSource.query(`
+      SELECT DISTINCT action FROM audit_logs ORDER BY action
+    `);
+    return rows.map((r) => r.action);
   }
 
   private toRow(r: AuditRow): PlatformAuditRow {
@@ -207,6 +240,7 @@ export class PlatformAuditService {
       userEmail: r.user_email,
       storeUuid: r.store_uuid,
       storeName: r.store_name,
+      branchName: r.branch_name,
       ipAddress: r.ip_address,
       createdAt: new Date(r.created_at).toISOString(),
       changeCount: Number(r.change_count),

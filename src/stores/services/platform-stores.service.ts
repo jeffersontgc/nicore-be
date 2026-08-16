@@ -10,6 +10,7 @@ import { DataSource, EntityManager } from 'typeorm';
 
 import config from '../../config';
 import { AuditWriterService } from '../../audit/services/audit-writer.service';
+import type { RequestInfo } from '../../audit/decorators/request-info.decorator';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -275,6 +276,7 @@ export class PlatformStoresService {
   async create(
     input: CreateStoreInput,
     createdByUserId: number,
+    request?: RequestInfo,
   ): Promise<SuccessResponse> {
     const email = input.ownerEmail.toLowerCase();
 
@@ -413,6 +415,7 @@ export class PlatformStoresService {
           description: `Dio de alta ${store.name} en plan ${plan.code}`,
           userId: createdByUserId,
           storeId: store.id,
+          request,
         },
         manager,
       );

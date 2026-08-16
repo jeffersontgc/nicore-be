@@ -4,6 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 
 import { AuditAction, AuditActorType } from '../../utils/enums';
+import type { RequestInfo } from '../decorators/request-info.decorator';
 import { AuditLog } from '../entities/audit-log.entity';
 import { AuditLogChange } from '../entities/audit-log-change.entity';
 
@@ -16,6 +17,8 @@ export interface AuditChange {
 
 export interface AuditEntry {
   action: AuditAction;
+  /** De dónde vino la petición. Lo aporta el decorador `@ReqInfo()`. */
+  request?: RequestInfo;
   /** Tabla afectada: `stores`, `store_subscriptions`, `platform_charges`… */
   entityType: string;
   /** uuid público de lo afectado. */
@@ -67,6 +70,9 @@ export class AuditWriterService {
           description: entry.description,
           userId: entry.userId ?? undefined,
           storeId: entry.storeId ?? undefined,
+          ipAddress: entry.request?.ipAddress,
+          userAgent: entry.request?.userAgent,
+          requestId: entry.request?.requestId,
         }),
       );
 

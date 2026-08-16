@@ -3,6 +3,7 @@ import { Args, Query, Resolver } from '@nestjs/graphql';
 
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
 import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard';
+import { AuditAction } from '../../utils/enums';
 import { FetchPlatformAuditArgs } from '../dto/fetch-platform-audit.args';
 import {
   PlatformAuditDetail,
@@ -39,5 +40,16 @@ export class PlatformAuditResolver {
   @Query(() => [String], { name: 'auditEntityTypes' })
   auditEntityTypes() {
     return this.auditService.findEntityTypes();
+  }
+
+  /**
+   * Las acciones presentes, para poblar el filtro.
+   *
+   * Salen de los datos y no del enum: este tiene veinticuatro valores y
+   * ofrecerlos todos llenaría el desplegable de opciones que no devuelven nada.
+   */
+  @Query(() => [AuditAction], { name: 'auditActions' })
+  auditActions() {
+    return this.auditService.findActions();
   }
 }

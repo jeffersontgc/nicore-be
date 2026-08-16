@@ -2,6 +2,10 @@ import { UseGuards } from '@nestjs/common';
 import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
 
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import {
+  ReqInfo,
+  type RequestInfo,
+} from '../../audit/decorators/request-info.decorator';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
 import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard';
 import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
@@ -50,8 +54,9 @@ export class PlatformStoresResolver {
   @Mutation(() => SuccessResponse)
   createStore(
     @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
     @Args('input') input: CreateStoreInput,
   ): Promise<SuccessResponse> {
-    return this.platformStoresService.create(input, user.id);
+    return this.platformStoresService.create(input, user.id, request);
   }
 }

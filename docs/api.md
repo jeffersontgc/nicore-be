@@ -102,7 +102,7 @@ Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
 | stores | `platformStores` (paginado, con filtros), `platformStore(uuid)`, `createStore` |
 | subscriptions | `platformModules`, `platformBusinessTypes` |
 | users | `platformUsers` (paginado) |
-| audit | `platformAuditLogs` (paginado, con filtros), `platformAuditLog(uuid)`, `auditEntityTypes` |
+| audit | `platformAuditLogs` (paginado, con filtros), `platformAuditLog(uuid)`, `auditEntityTypes`, `auditActions` |
 
 ### El listado de tiendas del console
 
@@ -276,6 +276,17 @@ configuración.
 pregunta que responde es *"¿quién hizo esto?"* y quien la hace no sabe de
 antemano a qué tienda mirar.
 
+El listado devuelve lo que se lee de un vistazo —quién, qué, sobre qué tienda y
+sucursal, desde qué IP— y el detalle añade el **rastro técnico**: `userAgent`,
+`requestId` y `metadata`. Van solo en el detalle porque una columna de cadenas
+de navegador no se lee; `requestId` es lo que permite cruzar la acción con las
+líneas del log del servidor.
+
+Filtra por texto, acción, **actor** —persona, sistema, API o tarea—, tabla,
+tienda y rango de fechas. `auditActions` y `auditEntityTypes` devuelven lo que
+de verdad hay en el registro, no el enum entero: este tiene veinticuatro valores
+y ofrecerlos todos llena el desplegable de opciones que devuelven cero.
+
 **La tabla estaba y nadie la llenaba.** `AuditWriterService` es lo que faltaba:
 registra las acciones de plataforma —suspender, reactivar, anular un cargo, dar
 de alta una tienda, cambiar una plantilla— dentro de la transacción de quien
@@ -285,6 +296,11 @@ pago registrado cuya auditoría falló deja un cobro que nadie sabe quién hizo.
 Fuera de transacción no tumba la operación: se anota el fallo en el log del
 servidor y se sigue. Perder una línea de auditoría es malo; perder la suspensión
 que el superadministrador acaba de decidir, peor.
+
+El origen de la petición —IP, navegador, `x-request-id`— lo aporta el decorador
+`@ReqInfo()`. Va como decorador de parámetro y no como servicio con scope de
+petición porque eso volvería request-scoped a todo el que lo inyecte, y con él a
+sus dependencias.
 
 ### El ciclo de cobranza
 

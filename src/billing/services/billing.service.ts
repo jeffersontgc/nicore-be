@@ -24,6 +24,7 @@ import { PlatformPayment } from '../entities/platform-payment.entity';
 import { Store } from '../../stores/entities/store.entity';
 import config from '../../config';
 import { AuditWriterService } from '../../audit/services/audit-writer.service';
+import type { RequestInfo } from '../../audit/decorators/request-info.decorator';
 import { AuditAction } from '../../utils/enums';
 import { FetchChargesArgs } from '../dto/fetch-charges.args';
 import { FetchOverdueArgs } from '../dto/fetch-overdue.args';
@@ -911,6 +912,7 @@ export class BillingService {
   async suspendStore(
     input: SuspendStoreInput,
     suspendedByUserId: number,
+    request?: RequestInfo,
   ): Promise<SuccessResponse> {
     return this.dataSource.transaction(async (manager) => {
       const sub = await this.lockSubscription(manager, input.storeUuid);
@@ -946,6 +948,7 @@ export class BillingService {
           entityId: input.storeUuid,
           description: `Suspendió ${sub.store_name}: ${input.reason}`,
           userId: suspendedByUserId,
+          request,
           storeId: Number(sub.store_id),
           changes: [
             {
@@ -974,7 +977,11 @@ export class BillingService {
    * que corresponde es `OVERDUE` y no `ACTIVE`, o desaparecería de la lista de
    * mora sin haber pagado.
    */
-  async reactivateStore(input: ReactivateStoreInput): Promise<SuccessResponse> {
+  async reactivateStore(
+    input: ReactivateStoreInput,
+    reactivatedByUserId?: number,
+    request?: RequestInfo,
+  ): Promise<SuccessResponse> {
     return this.dataSource.transaction(async (manager) => {
       const sub = await this.lockSubscription(manager, input.storeUuid);
 
@@ -1023,7 +1030,9 @@ export class BillingService {
           entityType: 'store_subscriptions',
           entityId: input.storeUuid,
           description: `Reactivó ${sub.store_name} a mano`,
+          userId: reactivatedByUserId,
           storeId: Number(sub.store_id),
+          request,
           changes: [
             {
               fieldName: 'status',
@@ -1053,7 +1062,11 @@ export class BillingService {
    * es otra operación. El motivo se guarda porque un cargo que desaparece sin
    * explicación es el que nadie sabe justificar cuando el cliente pregunta.
    */
-  async cancelCharge(input: CancelChargeInput): Promise<SuccessResponse> {
+  async cancelCharge(
+    input: CancelChargeInput,
+    cancelledByUserId?: number,
+    request?: RequestInfo,
+  ): Promise<SuccessResponse> {
     return this.dataSource.transaction(async (manager) => {
       const charge = await manager.getRepository(PlatformCharge).findOne({
         where: { uuid: input.chargeUuid },
@@ -1082,7 +1095,9 @@ export class BillingService {
           entityType: 'platform_charges',
           entityId: input.chargeUuid,
           description: `Anuló un cargo: ${input.reason}`,
+          userId: cancelledByUserId,
           storeId: charge.storeId,
+          request,
           changes: [
             {
               fieldName: 'status',

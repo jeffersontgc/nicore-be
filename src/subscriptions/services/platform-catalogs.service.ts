@@ -7,6 +7,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In } from 'typeorm';
 
 import { AuditWriterService } from '../../audit/services/audit-writer.service';
+import type { RequestInfo } from '../../audit/decorators/request-info.decorator';
 import { BusinessType } from '../../stores/entities/business-type.entity';
 import { AuditAction } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
@@ -172,6 +173,7 @@ export class PlatformCatalogsService {
   async setBusinessTypeModules(
     input: SetBusinessTypeModulesInput,
     changedByUserId: number,
+    request?: RequestInfo,
   ): Promise<SuccessResponse> {
     return this.dataSource.transaction(async (manager) => {
       const tipo = await manager
@@ -229,6 +231,7 @@ export class PlatformCatalogsService {
           entityId: tipo.uuid,
           description: `Cambió la plantilla de ${tipo.name}`,
           userId: changedByUserId,
+          request,
           changes: [
             {
               fieldName: 'modules',

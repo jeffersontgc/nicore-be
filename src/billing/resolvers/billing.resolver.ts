@@ -24,6 +24,10 @@ import {
   SuspendStoreInput,
 } from '../dto/billing-actions.input';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import {
+  ReqInfo,
+  type RequestInfo,
+} from '../../audit/decorators/request-info.decorator';
 import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
 import { SuccessResponse } from '../../utils/models/success';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
@@ -129,24 +133,29 @@ export class BillingResolver {
   @Mutation(() => SuccessResponse)
   suspendStore(
     @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
     @Args('input') input: SuspendStoreInput,
   ): Promise<SuccessResponse> {
-    return this.billingService.suspendStore(input, user.id);
+    return this.billingService.suspendStore(input, user.id, request);
   }
 
   /** Levanta una suspensión a mano. Cobrar ya reactiva solo. */
   @Mutation(() => SuccessResponse)
   reactivateStore(
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
     @Args('input') input: ReactivateStoreInput,
   ): Promise<SuccessResponse> {
-    return this.billingService.reactivateStore(input);
+    return this.billingService.reactivateStore(input, user.id, request);
   }
 
   /** Anula un cargo emitido por error. No borra: deja el rastro. */
   @Mutation(() => SuccessResponse)
   cancelPlatformCharge(
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
     @Args('input') input: CancelChargeInput,
   ): Promise<SuccessResponse> {
-    return this.billingService.cancelCharge(input);
+    return this.billingService.cancelCharge(input, user.id, request);
   }
 }
