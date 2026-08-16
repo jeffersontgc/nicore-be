@@ -186,9 +186,6 @@ export class PlatformStoresService {
              COALESCE(deuda.monto, 0)                  AS overdue_amount,
              s.created_at
         ${joins}
-        -- Subconsultas laterales y no JOIN directo: unir sucursales y cargos a
-        -- la vez multiplicaría las filas y tanto el conteo como el saldo
-        -- saldrían inflados.
         LEFT JOIN LATERAL (
           SELECT COUNT(*)::int AS total
             FROM store_branches b

@@ -97,7 +97,7 @@ Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
 
 | Módulo | Operaciones |
 |---|---|
-| billing | `overdueStores` (paginado), `storeCharges(storeUuid)`, `platformCharge(uuid)`, `collectionSummary(dateFrom, dateTo)` |
+| billing | `overdueStores`, `platformCharges`, `platformPayments` (paginados), `storeCharges(storeUuid)`, `platformCharge(uuid)`, `collectionSummary(dateFrom, dateTo)` |
 | dashboards | `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding` |
 | stores | `platformStores` (paginado, con filtros), `platformStore(uuid)`, `createStore` |
 
@@ -137,6 +137,10 @@ Además de las de autenticación, existen cuatro:
 | `registerExchangeRate` | exchange-rates | `GqlAuthGuard` | Registra o corrige una tasa. Idempotente por par, fecha y fuente |
 | `registerPlatformPayment` | billing | + `PlatformAdminGuard` | Cobro de plataforma. Admite parciales y reactiva al saldar |
 | `createStore` | stores | + `PlatformAdminGuard` | Alta completa de una tienda, en una transacción |
+| `generatePlatformCharges` | billing | + `PlatformAdminGuard` | Emite los cargos del período. Admite ensayo |
+| `suspendStore` | billing | + `PlatformAdminGuard` | Suspende por falta de pago. Manual |
+| `reactivateStore` | billing | + `PlatformAdminGuard` | Levanta una suspensión a mano |
+| `cancelPlatformCharge` | billing | + `PlatformAdminGuard` | Anula un cargo emitido por error |
 
 `createStore` crea **seis cosas de una vez**: la cuenta del dueño, su membresía
 `OWNER`, la tienda, su sucursal principal, la fila de ajustes y la suscripción
@@ -238,7 +242,36 @@ query {
 
 Del lado de plataforma:
 
-- **Nada genera los cargos del período.** `platform_charges` se llena a mano, así que mora, cobranza y recaudación se ven vacías aunque funcionen.
-- **No hay mutaciones de administración de la suscripción**: cambiar de plan, encender módulos, ajustar topes o suspender siguen haciéndose por base de datos. `createStore` cubre el alta, no el ciclo posterior.
+- **No hay mutaciones para cambiar de plan, encender módulos ni ajustar topes**: siguen haciéndose por base de datos. `createStore` cubre el alta y `billing` el cobro; lo que falta es el ajuste del contrato a mitad de camino.
+- **La generación de cargos se dispara a mano.** `generatePlatformCharges` existe pero nadie la llama sola; el día que el volumen lo pida, es una tarea de BullMQ que invoque lo mismo.
+
+### El ciclo de cobranza
+
+```
+generatePlatformCharges  →  platformCharges  →  registerPlatformPayment
+        (emite el mes)        (quién debe)          (se cobró)
+                                   ↓                     ↓
+                             overdueStores  →  suspendStore   reactiva sola al saldar
+```
+
+`generatePlatformCharges` entra a las suscripciones que ya cumplieron su período
+—o que nunca tuvieron uno— y a los **trials vencidos**, que con la corrida pasan
+a `ACTIVE` con su primer cargo: si la prueba termina y nadie emite nada, la
+tienda se queda gratis sin que nadie lo note. Quedan fuera las suspendidas y las
+canceladas: a quien está bloqueado no se le sigue emitiendo deuda encima.
+
+Es **idempotente**: `uq_platform_charges_periodo` es único sobre
+`(store_id, period_start, period_end)`, así que correrla dos veces el mismo día
+no duplica nada. Con `dryRun: true` calcula y devuelve el resumen sin escribir,
+que es como conviene mirarla antes de crear deuda a nombre de clientes reales.
+
+Una suscripción sin precio —ni pactado ni de lista— **se salta y se informa**,
+en vez de emitir un cargo en cero que nadie iría a cobrar.
+
+`suspendStore` es manual a propósito y exige motivo, porque **el dueño lo lee**:
+es lo único que ve en su pantalla de bloqueo. `reactivateStore` existe para el
+error humano —cobrar ya reactiva solo— y no perdona la deuda: si la tienda sigue
+debiendo queda en `OVERDUE`, no en `ACTIVE`, o desaparecería de la mora sin
+haber pagado.
 
 Tampoco hay guard de roles y permisos: el alcance responde "de qué negocio son estos datos", pero no todavía "qué puede hacer esta persona dentro de su negocio".

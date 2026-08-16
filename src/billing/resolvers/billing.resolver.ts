@@ -4,13 +4,26 @@ import { UseGuards } from '@nestjs/common';
 import { PlatformCharge } from '../entities/platform-charge.entity';
 import { BillingService } from '../services/billing.service';
 import {
+  ChargeGenerationResult,
+  ChargeListPaginated,
   CollectionSummary,
   OverdueStoresPaginated,
   PlatformChargesPaginated,
+  PlatformPaymentsPaginated,
 } from '../models/billing';
 import { FetchChargesArgs } from '../dto/fetch-charges.args';
 import { FetchOverdueArgs } from '../dto/fetch-overdue.args';
+import { FetchPaymentsArgs } from '../dto/fetch-payments.args';
+import { FetchPlatformChargesArgs } from '../dto/fetch-platform-charges.args';
 import { RegisterPaymentInput } from '../dto/register-payment.input';
+import {
+  CancelChargeInput,
+  GenerateChargesInput,
+  ReactivateStoreInput,
+  SuspendStoreInput,
+} from '../dto/billing-actions.input';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
 import { SuccessResponse } from '../../utils/models/success';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
 import { PlatformAdminGuard } from '../../auth/guards/platform-admin.guard';
@@ -56,6 +69,18 @@ export class BillingResolver {
   }
 
   /** Corte de recaudación: cuánto entró en un período y por qué método. */
+  /** Todos los cargos, de todas las tiendas. Es la pantalla de `/cobranza`. */
+  @Query(() => ChargeListPaginated, { name: 'platformCharges' })
+  findAllCharges(@Args() args: FetchPlatformChargesArgs) {
+    return this.billingService.findAllCharges(args);
+  }
+
+  /** Pagos cobrados, con su tienda y el período que saldaron. */
+  @Query(() => PlatformPaymentsPaginated, { name: 'platformPayments' })
+  findPayments(@Args() args: FetchPaymentsArgs) {
+    return this.billingService.findPayments(args);
+  }
+
   @Query(() => CollectionSummary, { name: 'collectionSummary' })
   findCollectionSummary(
     @Args('dateFrom', { type: () => String }) dateFrom: string,
@@ -72,5 +97,43 @@ export class BillingResolver {
     @Args('input') input: RegisterPaymentInput,
   ): Promise<SuccessResponse> {
     return this.billingService.registerPayment(input);
+  }
+
+  /**
+   * Emite los cargos del período. Con `dryRun` devuelve el resumen sin
+   * escribir nada, que es como conviene mirarlo antes de crear deuda a nombre
+   * de clientes reales.
+   */
+  @Mutation(() => ChargeGenerationResult)
+  generatePlatformCharges(
+    @CurrentUser() user: ValidatedUser,
+    @Args('input') input: GenerateChargesInput,
+  ): Promise<ChargeGenerationResult> {
+    return this.billingService.generateCharges(input, user.id);
+  }
+
+  /** Suspende una tienda por falta de pago. Es una decisión manual. */
+  @Mutation(() => SuccessResponse)
+  suspendStore(
+    @CurrentUser() user: ValidatedUser,
+    @Args('input') input: SuspendStoreInput,
+  ): Promise<SuccessResponse> {
+    return this.billingService.suspendStore(input, user.id);
+  }
+
+  /** Levanta una suspensión a mano. Cobrar ya reactiva solo. */
+  @Mutation(() => SuccessResponse)
+  reactivateStore(
+    @Args('input') input: ReactivateStoreInput,
+  ): Promise<SuccessResponse> {
+    return this.billingService.reactivateStore(input);
+  }
+
+  /** Anula un cargo emitido por error. No borra: deja el rastro. */
+  @Mutation(() => SuccessResponse)
+  cancelPlatformCharge(
+    @Args('input') input: CancelChargeInput,
+  ): Promise<SuccessResponse> {
+    return this.billingService.cancelCharge(input);
   }
 }
