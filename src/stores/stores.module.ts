@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { RolesModule } from '../roles/roles.module';
+import { AuditModule } from '../audit/audit.module';
 import { BusinessTypeModule } from '../subscriptions/entities/business-type-module.entity';
 import { Plan } from '../subscriptions/entities/plan.entity';
 import { StoreModule as StoreModuleEntity } from '../subscriptions/entities/store-module.entity';
@@ -48,6 +49,7 @@ import { StoresService } from './services/stores.service';
       BusinessTypeModule,
     ]),
     RolesModule,
+    AuditModule,
   ],
   providers: [
     StoresService,

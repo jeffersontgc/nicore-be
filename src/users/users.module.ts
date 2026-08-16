@@ -11,6 +11,8 @@ import { EmployeeUser } from '../employees/entities/employee-user.entity';
 import { EmployeeBranch } from '../employees/entities/employee-branch.entity';
 import { StoreBranch } from '../stores/entities/store-branch.entity';
 import { UsersService } from './services/users.service';
+import { PlatformUsersService } from './services/platform-users.service';
+import { PlatformUsersResolver } from './resolvers/platform-users.resolver';
 import { UsersResolver } from './resolvers/users.resolver';
 import { RolesModule } from '../roles/roles.module';
 
@@ -32,7 +34,12 @@ import { RolesModule } from '../roles/roles.module';
     // RolesService resuelve el rol de la membresía al crear un usuario.
     RolesModule,
   ],
-  providers: [UsersService, UsersResolver],
-  exports: [TypeOrmModule, UsersService],
+  providers: [
+    UsersService,
+    UsersResolver,
+    PlatformUsersService,
+    PlatformUsersResolver,
+  ],
+  exports: [TypeOrmModule, UsersService, PlatformUsersService],
 })
 export class UsersModule {}

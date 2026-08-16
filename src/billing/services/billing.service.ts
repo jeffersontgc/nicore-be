@@ -23,6 +23,8 @@ import { PlatformCharge } from '../entities/platform-charge.entity';
 import { PlatformPayment } from '../entities/platform-payment.entity';
 import { Store } from '../../stores/entities/store.entity';
 import config from '../../config';
+import { AuditWriterService } from '../../audit/services/audit-writer.service';
+import { AuditAction } from '../../utils/enums';
 import { FetchChargesArgs } from '../dto/fetch-charges.args';
 import { FetchOverdueArgs } from '../dto/fetch-overdue.args';
 import { FetchPaymentsArgs } from '../dto/fetch-payments.args';
@@ -140,6 +142,7 @@ export class BillingService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @Inject(config.KEY)
     private readonly configService: ConfigType<typeof config>,
+    private readonly audit: AuditWriterService,
   ) {}
 
   // ─── Registro de cobros ─────────────────────────────────────────────────────
@@ -934,6 +937,27 @@ export class BillingService {
         [SubscriptionStatus.SUSPENDED, suspendedByUserId, input.reason, sub.id],
       );
 
+      // En la misma transacción: una suspensión sin rastro es justo la que
+      // nadie sabe explicar cuando el cliente llama enfadado.
+      await this.audit.record(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'store_subscriptions',
+          entityId: input.storeUuid,
+          description: `Suspendió ${sub.store_name}: ${input.reason}`,
+          userId: suspendedByUserId,
+          storeId: Number(sub.store_id),
+          changes: [
+            {
+              fieldName: 'status',
+              oldValue: sub.status,
+              newValue: SubscriptionStatus.SUSPENDED,
+            },
+          ],
+        },
+        manager,
+      );
+
       return {
         status: 'ok',
         uuid: input.storeUuid,
@@ -993,6 +1017,24 @@ export class BillingService {
         [nuevoEstado, sub.id],
       );
 
+      await this.audit.record(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'store_subscriptions',
+          entityId: input.storeUuid,
+          description: `Reactivó ${sub.store_name} a mano`,
+          storeId: Number(sub.store_id),
+          changes: [
+            {
+              fieldName: 'status',
+              oldValue: SubscriptionStatus.SUSPENDED,
+              newValue: nuevoEstado,
+            },
+          ],
+        },
+        manager,
+      );
+
       return {
         status: 'ok',
         uuid: input.storeUuid,
@@ -1033,6 +1075,24 @@ export class BillingService {
         status: ChargeStatus.CANCELLED,
         notes: input.reason,
       });
+
+      await this.audit.record(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'platform_charges',
+          entityId: input.chargeUuid,
+          description: `Anuló un cargo: ${input.reason}`,
+          storeId: charge.storeId,
+          changes: [
+            {
+              fieldName: 'status',
+              oldValue: charge.status,
+              newValue: ChargeStatus.CANCELLED,
+            },
+          ],
+        },
+        manager,
+      );
 
       return { status: 'ok', uuid: input.chargeUuid, message: 'Cargo anulado' };
     });

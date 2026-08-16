@@ -100,6 +100,9 @@ Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
 | billing | `overdueStores`, `platformCharges`, `platformPayments` (paginados), `storeCharges(storeUuid)`, `platformCharge(uuid)`, `collectionSummary(dateFrom, dateTo)` |
 | dashboards | `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding` |
 | stores | `platformStores` (paginado, con filtros), `platformStore(uuid)`, `createStore` |
+| subscriptions | `platformModules`, `platformBusinessTypes` |
+| users | `platformUsers` (paginado) |
+| audit | `platformAuditLogs` (paginado, con filtros), `platformAuditLog(uuid)`, `auditEntityTypes` |
 
 ### El listado de tiendas del console
 
@@ -142,6 +145,11 @@ Además de las de autenticación, existen cuatro:
 | `reactivateStore` | billing | + `PlatformAdminGuard` | Levanta una suspensión a mano |
 | `cancelPlatformCharge` | billing | + `PlatformAdminGuard` | Anula un cargo emitido por error |
 | `refreshOverdueStatuses` | billing | + `PlatformAdminGuard` | Pone al día los estados de mora |
+| `setBusinessTypeModules` | subscriptions | + `PlatformAdminGuard` | Reemplaza la plantilla de un giro |
+| `setModuleActive` | subscriptions | + `PlatformAdminGuard` | Retira un módulo de las altas nuevas |
+| `setBusinessTypeActive` | subscriptions | + `PlatformAdminGuard` | Retira un giro de las altas nuevas |
+| `createPlatformUser` | users | + `PlatformAdminGuard` | Alta de personal de Nicore |
+| `setPlatformUserActive` | users | + `PlatformAdminGuard` | Da o quita acceso al console |
 
 `createStore` crea **seis cosas de una vez**: la cuenta del dueño, su membresía
 `OWNER`, la tienda, su sucursal principal, la fila de ajustes y la suscripción
@@ -245,6 +253,38 @@ Del lado de plataforma:
 
 - **No hay mutaciones para cambiar de plan, encender módulos ni ajustar topes**: siguen haciéndose por base de datos. `createStore` cubre el alta y `billing` el cobro; lo que falta es el ajuste del contrato a mitad de camino.
 - **La generación de cargos se dispara a mano.** `generatePlatformCharges` existe pero nadie la llama sola; el día que el volumen lo pida, es una tarea de BullMQ que invoque lo mismo.
+
+### Los catálogos de plataforma
+
+`platformBusinessTypes` devuelve cada giro con **todos** los módulos marcando
+cuáles trae la plantilla, no solo los incluidos: la pantalla es una lista de
+casillas y con solo los incluidos habría que cruzar dos consultas en el cliente
+para saber qué falta.
+
+`setBusinessTypeModules` recibe **la lista completa**, no altas y bajas sueltas:
+dos personas editando a la vez con operaciones incrementales dejan una plantilla
+que no es la que ninguna quiso. Cambiarla **no afecta a las tiendas ya creadas**
+—sus módulos se copiaron al darlas de alta— y los `is_core` van siempre, así que
+no hace falta mandarlos.
+
+Un módulo `is_core` no se puede apagar: dejaría tiendas sin usuarios ni
+configuración.
+
+### La auditoría
+
+`platformAuditLogs` no se acota a una tienda, a diferencia de `auditLogs`: la
+pregunta que responde es *"¿quién hizo esto?"* y quien la hace no sabe de
+antemano a qué tienda mirar.
+
+**La tabla estaba y nadie la llenaba.** `AuditWriterService` es lo que faltaba:
+registra las acciones de plataforma —suspender, reactivar, anular un cargo, dar
+de alta una tienda, cambiar una plantilla— dentro de la transacción de quien
+llama. En una operación de dinero el rastro y el hecho tienen que cuadrar: un
+pago registrado cuya auditoría falló deja un cobro que nadie sabe quién hizo.
+
+Fuera de transacción no tumba la operación: se anota el fallo en el log del
+servidor y se sigue. Perder una línea de auditoría es malo; perder la suspensión
+que el superadministrador acaba de decidir, peor.
 
 ### El ciclo de cobranza
 

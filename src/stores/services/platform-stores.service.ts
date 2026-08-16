@@ -9,6 +9,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 
 import config from '../../config';
+import { AuditWriterService } from '../../audit/services/audit-writer.service';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -21,6 +22,7 @@ import { StoreModule as StoreModuleEntity } from '../../subscriptions/entities/s
 import { BusinessTypeModule } from '../../subscriptions/entities/business-type-module.entity';
 import { SuccessResponse } from '../../utils/models/success';
 import {
+  AuditAction,
   StoreStatus,
   SubscriptionStatus,
   UserStatus,
@@ -89,6 +91,7 @@ export class PlatformStoresService {
     private readonly rolesService: RolesService,
     @Inject(config.KEY)
     private readonly configService: ConfigType<typeof config>,
+    private readonly audit: AuditWriterService,
   ) {}
 
   /**
@@ -400,6 +403,18 @@ export class PlatformStoresService {
         store.id,
         businessType.id,
         createdByUserId,
+      );
+
+      await this.audit.record(
+        {
+          action: AuditAction.CREATE,
+          entityType: 'stores',
+          entityId: store.uuid,
+          description: `Dio de alta ${store.name} en plan ${plan.code}`,
+          userId: createdByUserId,
+          storeId: store.id,
+        },
+        manager,
       );
 
       return {

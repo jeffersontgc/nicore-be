@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { Store } from '../stores/entities/store.entity';
@@ -14,6 +15,8 @@ import { StoreModule } from './entities/store-module.entity';
 import { StoreSubscription } from './entities/store-subscription.entity';
 import { SubscriptionsResolver } from './resolvers/subscriptions.resolver';
 import { SubscriptionsService } from './services/subscriptions.service';
+import { PlatformCatalogsService } from './services/platform-catalogs.service';
+import { PlatformCatalogsResolver } from './resolvers/platform-catalogs.resolver';
 
 @Module({
   imports: [
@@ -28,8 +31,14 @@ import { SubscriptionsService } from './services/subscriptions.service';
       StoreLimit,
       Store,
     ]),
+    AuditModule,
   ],
-  providers: [SubscriptionsService, SubscriptionsResolver],
-  exports: [TypeOrmModule, SubscriptionsService],
+  providers: [
+    SubscriptionsService,
+    SubscriptionsResolver,
+    PlatformCatalogsService,
+    PlatformCatalogsResolver,
+  ],
+  exports: [TypeOrmModule, SubscriptionsService, PlatformCatalogsService],
 })
 export class SubscriptionsModule {}

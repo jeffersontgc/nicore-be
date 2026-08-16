@@ -8,6 +8,7 @@ import { Store } from '../stores/entities/store.entity';
 import { User } from '../users/entities/user.entity';
 import { BillingService } from './services/billing.service';
 import { BillingResolver } from './resolvers/billing.resolver';
+import { AuditModule } from '../audit/audit.module';
 
 /**
  * Cobranza presencial de la plataforma. Las entidades foráneas se registran
@@ -23,6 +24,7 @@ import { BillingResolver } from './resolvers/billing.resolver';
       Store,
       User,
     ]),
+    AuditModule,
   ],
   providers: [BillingService, BillingResolver],
   exports: [TypeOrmModule, BillingService],
