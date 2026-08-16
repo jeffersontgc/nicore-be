@@ -1,5 +1,6 @@
 import { Field, Float, InputType, Int } from '@nestjs/graphql';
 import {
+  IsBoolean,
   IsEmail,
   IsInt,
   IsNotEmpty,
@@ -7,6 +8,7 @@ import {
   IsPositive,
   IsString,
   IsUUID,
+  Length,
   MaxLength,
   Min,
   MinLength,
@@ -113,6 +115,51 @@ export class CreateStoreInput {
   @IsUUID()
   @Field(() => String)
   businessTypeUuid: string;
+
+  /**
+   * Moneda en la que factura, ISO 4217. Por defecto `NIO`.
+   *
+   * Se puede elegir porque el default de la columna es `USD` —viene del
+   * diagrama original— y dejarlo pasar hace que una tienda de Managua arranque
+   * facturando en dólares.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(3, 3)
+  @Field(() => String, { nullable: true })
+  currencyCode?: string;
+
+  // ─── Cómo opera ───────────────────────────────────────────────────────────
+
+  /**
+   * Si la tienda traslada IVA.
+   *
+   * Se pregunta en la visita y no después porque arrancar mal se descubre
+   * tarde: una tienda de cuota fija que lo tenga encendido cobra de más desde
+   * el primer día. Por defecto **no** (docs/taxes.md).
+   *
+   * Al dueño no se le pregunta "¿es inclusivo?" sino *"¿el precio que ponés en
+   * el estante es lo que paga el cliente?"*.
+   */
+  @IsOptional()
+  @IsBoolean()
+  @Field(() => Boolean, { nullable: true })
+  taxEnabled?: boolean;
+
+  /** Si la tienda fía. Por defecto no (docs/store-credit.md). */
+  @IsOptional()
+  @IsBoolean()
+  @Field(() => Boolean, { nullable: true })
+  allowCreditSales?: boolean;
+
+  /**
+   * Límite de fiado que se propone al abrir la cuenta de un cliente. El dueño
+   * lo cambia por cliente cuando quiera.
+   */
+  @IsOptional()
+  @Min(0)
+  @Field(() => Float, { nullable: true })
+  defaultCreditLimit?: number;
 
   // ─── Plan ─────────────────────────────────────────────────────────────────
 

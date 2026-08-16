@@ -1,10 +1,14 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
+
+import config from '../../config';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -34,6 +38,18 @@ import {
 } from '../models/platform-stores';
 
 const BCRYPT_ROUNDS = 12;
+
+/**
+ * Moneda con la que arranca una tienda.
+ *
+ * La columna trae `USD` por defecto —herencia del diagrama original— y el
+ * mercado es Nicaragua: sin esto, una pulpería de Managua factura en dólares
+ * hasta que alguien lo note.
+ */
+const DEFAULT_CURRENCY = 'NIO';
+
+/** País fiscal. Mismo motivo: la columna es nullable y nadie la llenaba. */
+const DEFAULT_FISCAL_COUNTRY = 'NI';
 
 /** Forma cruda de una fila del listado, tal como vuelve de Postgres. */
 interface StoreRow {
@@ -71,6 +87,8 @@ export class PlatformStoresService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly rolesService: RolesService,
+    @Inject(config.KEY)
+    private readonly configService: ConfigType<typeof config>,
   ) {}
 
   /**
@@ -322,6 +340,7 @@ export class PlatformStoresService {
           email: input.email,
           phone: input.phone,
           address: input.address,
+          currencyCode: input.currencyCode ?? DEFAULT_CURRENCY,
           status: StoreStatus.ACTIVE,
         }),
       );
@@ -339,33 +358,43 @@ export class PlatformStoresService {
         }),
       );
 
-      // La fila de ajustes se crea con los valores por defecto de la entidad:
-      // sin IVA y sin fiado, que es lo que corresponde a la mayoría de los
-      // giros. El dueño los enciende cuando toque (docs/taxes.md).
+      // IVA y fiado se pactan en la visita; si no se dicen, quedan apagados,
+      // que es lo que corresponde a la mayoría de los giros (docs/taxes.md).
       await manager.getRepository(StoreSetting).save(
         manager.getRepository(StoreSetting).create({
           uuid: uuidv4(),
           storeId: store.id,
+          taxEnabled: input.taxEnabled ?? false,
+          allowCreditSales: input.allowCreditSales ?? false,
+          defaultCreditLimit: input.defaultCreditLimit ?? 0,
+          fiscalCountryCode: DEFAULT_FISCAL_COUNTRY,
         }),
       );
 
       const trialDays = input.trialDays ?? plan.trialDays ?? 0;
-      const trialEndsAt =
-        trialDays > 0
-          ? new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000)
-          : null;
+      const enPrueba = trialDays > 0;
+      const trialEndsAt = enPrueba
+        ? new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000)
+        : null;
+
+      // El período solo se abre si la suscripción arranca cobrando. En prueba
+      // no hay nada que facturar, y abrirlo haría que la generación de cargos
+      // le emitiera uno a quien todavía no ha empezado a pagar.
+      const periodo = enPrueba ? null : this.currentPeriod();
 
       await manager.getRepository(StoreSubscription).save(
         manager.getRepository(StoreSubscription).create({
           uuid: uuidv4(),
           storeId: store.id,
           planId: plan.id,
-          status:
-            trialDays > 0
-              ? SubscriptionStatus.TRIAL
-              : SubscriptionStatus.ACTIVE,
+          status: enPrueba
+            ? SubscriptionStatus.TRIAL
+            : SubscriptionStatus.ACTIVE,
           trialEndsAt: trialEndsAt ?? undefined,
           agreedPrice: input.agreedPrice ?? undefined,
+          currencyCode: input.currencyCode ?? DEFAULT_CURRENCY,
+          currentPeriodStart: periodo?.start,
+          currentPeriodEnd: periodo?.end,
         }),
       );
 
@@ -382,6 +411,46 @@ export class PlatformStoresService {
         message: `Tienda ${store.name} creada`,
       };
     });
+  }
+
+  /**
+   * El período que cubre el primer cargo: mensual y por adelantado
+   * (docs/plans-and-billing.md, sección 6).
+   *
+   * Se calcula en la zona de **Nicore**, no en la de la tienda: es su propia
+   * cobranza. Postgres corre en UTC y Nicaragua es UTC−6, así que una tienda
+   * dada de alta a las 7 de la noche caería en el día siguiente y el período
+   * arrancaría un día corrido, sin que nada avise.
+   *
+   * Las columnas son `date`, así que se guardan como `YYYY-MM-DD`.
+   */
+  private currentPeriod(): { start: string; end: string } {
+    const hoy = new Intl.DateTimeFormat('en-CA', {
+      timeZone: this.configService.timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    const [year, month, day] = hoy.split('-').map(Number);
+
+    // `month` viene 1-based y `Date.UTC` espera el mes 0-based, así que pasarlo
+    // tal cual ya apunta al mes siguiente. Con día 0 devuelve el último de ese
+    // mes, que es como se averigua cuántos tiene.
+    const diasDelMesSiguiente = new Date(
+      Date.UTC(year, month + 1, 0),
+    ).getUTCDate();
+
+    // Un alta del 31 de enero no puede terminar el 31 de febrero. Cuando el mes
+    // siguiente es más corto, el período cierra el último día que tenga: del 31
+    // de enero al 28 de febrero. En el resto de los casos es el mismo día menos
+    // uno — del 16 de agosto al 15 de septiembre.
+    const fin =
+      day > diasDelMesSiguiente
+        ? new Date(Date.UTC(year, month, diasDelMesSiguiente))
+        : new Date(Date.UTC(year, month, day - 1));
+
+    return { start: hoy, end: fin.toISOString().slice(0, 10) };
   }
 
   /**

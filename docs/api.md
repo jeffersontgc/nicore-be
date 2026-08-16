@@ -142,6 +142,25 @@ Además de las de autenticación, existen cuatro:
 `OWNER`, la tienda, su sucursal principal, la fila de ajustes y la suscripción
 con el plan y el precio pactado; y precarga los módulos del giro.
 
+Además de los datos, el alta fija tres cosas que no se pueden dejar al valor
+por defecto de la columna:
+
+| Qué | Por qué |
+|---|---|
+| `currency_code` = `NIO` | La columna trae `USD` del diagrama original: una tienda de Managua arrancaba facturando en dólares |
+| `fiscal_country_code` = `NI` | Es nullable y nadie la llenaba |
+| `current_period_start` / `_end` | El período mensual del primer cargo. Sin él, la generación de cargos no tiene qué cobrar |
+
+El período **solo se abre si la suscripción arranca cobrando**. En prueba no hay
+nada que facturar, y abrirlo haría que se le emitiera un cargo a quien todavía
+no ha empezado a pagar. Se calcula en la zona horaria de Nicore —es su propia
+cobranza— y resuelve los meses cortos: del 31 de enero al 28 de febrero, no al
+31.
+
+`taxEnabled`, `allowCreditSales` y `defaultCreditLimit` se aceptan en el alta
+porque se pactan en la visita. Si no vienen, quedan apagados, que es lo que
+corresponde a la mayoría de los giros (ver [taxes.md](./taxes.md)).
+
 Va en una sola transacción porque una tienda sin sucursal no puede abrir caja y
 una sin suscripción no aparece en cobranza: si el alta se partiera y fallara a
 mitad, quedaría una cuenta que el cliente ve pero no puede usar, y nadie se
