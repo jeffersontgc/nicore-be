@@ -39,7 +39,9 @@ export default registerAs('config', () => ({
      */
     storeUrl:
       process.env.STORE_URL ||
-      (process.env.FRONTEND_URL || 'http://localhost:3001').split(',')[0].trim(),
+      (process.env.FRONTEND_URL || 'http://localhost:3001')
+        .split(',')[0]
+        .trim(),
   },
   /**
    * Envío de correo.

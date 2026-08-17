@@ -158,20 +158,24 @@ export class AuditService {
   async findActors(
     scope: TenantScope,
   ): Promise<Array<{ uuid: string; name: string }>> {
-    const rows: Array<{ uuid: string; firstname: string; lastname: string; email: string }> =
-      await this.auditLogsRepo
-        .createQueryBuilder('log')
-        .innerJoin('log.user', 'u')
-        .select('u.uuid', 'uuid')
-        .addSelect('u.firstname', 'firstname')
-        .addSelect('u.lastname', 'lastname')
-        .addSelect('u.email', 'email')
-        .distinct(true)
-        .where('log.storeId IN (:...storeIds)', {
-          storeIds: scope.effectiveStoreIds,
-        })
-        .orderBy('u.firstname', 'ASC')
-        .getRawMany();
+    const rows: Array<{
+      uuid: string;
+      firstname: string;
+      lastname: string;
+      email: string;
+    }> = await this.auditLogsRepo
+      .createQueryBuilder('log')
+      .innerJoin('log.user', 'u')
+      .select('u.uuid', 'uuid')
+      .addSelect('u.firstname', 'firstname')
+      .addSelect('u.lastname', 'lastname')
+      .addSelect('u.email', 'email')
+      .distinct(true)
+      .where('log.storeId IN (:...storeIds)', {
+        storeIds: scope.effectiveStoreIds,
+      })
+      .orderBy('u.firstname', 'ASC')
+      .getRawMany();
 
     return rows.map((row) => ({
       uuid: row.uuid,

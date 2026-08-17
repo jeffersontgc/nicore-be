@@ -17,6 +17,7 @@ import { StoreSetting } from './entities/store-setting.entity';
 import { PlatformStoresResolver } from './resolvers/platform-stores.resolver';
 import { StoresResolver } from './resolvers/stores.resolver';
 import { BranchesService } from './services/branches.service';
+import { DocumentSequencesService } from './services/document-sequences.service';
 import { PlatformStoresService } from './services/platform-stores.service';
 import { StoresService } from './services/stores.service';
 
@@ -58,7 +59,15 @@ import { StoresService } from './services/stores.service';
     StoresResolver,
     PlatformStoresService,
     PlatformStoresResolver,
+    DocumentSequencesService,
   ],
-  exports: [TypeOrmModule, StoresService, BranchesService, PlatformStoresService],
+  exports: [
+    TypeOrmModule,
+    StoresService,
+    BranchesService,
+    PlatformStoresService,
+    // Lo usa el cobro para numerar el recibo dentro de su transacción.
+    DocumentSequencesService,
+  ],
 })
 export class StoresModule {}

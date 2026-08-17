@@ -155,8 +155,11 @@ export class BranchesService {
   ): Promise<SuccessResponse> {
     const branch = await this.findOne(scope, input.uuid);
 
-    const changes: Array<{ fieldName: string; oldValue: string; newValue: string }> =
-      [];
+    const changes: Array<{
+      fieldName: string;
+      oldValue: string;
+      newValue: string;
+    }> = [];
 
     if (input.name !== undefined && input.name.trim() !== branch.name) {
       changes.push({
@@ -171,7 +174,11 @@ export class BranchesService {
       const code = input.code.trim().toUpperCase();
       if (code !== branch.code) {
         await this.assertCodeIsFree(branch.storeId, code, branch.id);
-        changes.push({ fieldName: 'code', oldValue: branch.code, newValue: code });
+        changes.push({
+          fieldName: 'code',
+          oldValue: branch.code,
+          newValue: code,
+        });
         branch.code = code;
       }
     }
@@ -302,7 +309,11 @@ export class BranchesService {
     const branch = await this.findOne(scope, input.uuid);
 
     if (branch.isMain) {
-      return { status: 'ok', uuid: input.uuid, message: 'Ya era la casa matriz' };
+      return {
+        status: 'ok',
+        uuid: input.uuid,
+        message: 'Ya era la casa matriz',
+      };
     }
     if (branch.status !== BranchStatus.ACTIVE) {
       throw new BadRequestException(
@@ -335,7 +346,11 @@ export class BranchesService {
       );
     });
 
-    return { status: 'ok', uuid: input.uuid, message: 'Casa matriz actualizada' };
+    return {
+      status: 'ok',
+      uuid: input.uuid,
+      message: 'Casa matriz actualizada',
+    };
   }
 
   // ─── Configuración ──────────────────────────────────────────────────────────
@@ -370,8 +385,11 @@ export class BranchesService {
       })) ??
       this.settingsRepo.create({ uuid: uuidv4(), storeBranchId: branch.id });
 
-    const changes: Array<{ fieldName: string; oldValue: string; newValue: string }> =
-      [];
+    const changes: Array<{
+      fieldName: string;
+      oldValue: string;
+      newValue: string;
+    }> = [];
 
     const applyFlag = (
       field:

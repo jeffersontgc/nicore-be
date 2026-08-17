@@ -19,7 +19,13 @@ import { SalesOrder } from './entities/sales-order.entity';
 import { SalesOrderItem } from './entities/sales-order-item.entity';
 import { SalesQuote } from './entities/sales-quote.entity';
 import { SalesQuoteItem } from './entities/sales-quote-item.entity';
+import { CashRegistersModule } from '../cash-registers/cash-registers.module';
+import { CustomersModule } from '../customers/customers.module';
+import { InventoryModule } from '../inventory/inventory.module';
+import { StoresModule } from '../stores/stores.module';
+import { CheckoutResolver } from './resolvers/checkout.resolver';
 import { SalesResolver } from './resolvers/sales.resolver';
+import { CheckoutService } from './services/checkout.service';
 import { SalesService } from './services/sales.service';
 
 /**
@@ -49,8 +55,16 @@ import { SalesService } from './services/sales.service';
       PromotionProduct,
       PromotionCategory,
     ]),
+    // Aquí sí se importan los módulos y no solo sus entidades: lo que hace
+    // falta son los **servicios**, porque el cobro los llama con su propio
+    // `EntityManager` para que todo caiga en la misma transacción. Ninguno de
+    // los cuatro importa ventas, así que no hay ciclo.
+    StoresModule,
+    InventoryModule,
+    CustomersModule,
+    CashRegistersModule,
   ],
-  providers: [SalesService, SalesResolver],
-  exports: [TypeOrmModule, SalesService],
+  providers: [SalesService, CheckoutService, SalesResolver, CheckoutResolver],
+  exports: [TypeOrmModule, SalesService, CheckoutService],
 })
 export class SalesModule {}

@@ -91,6 +91,32 @@ query    { mySuspension: SuspensionDetail }   # única query que responde una se
 
 `products` expone además `variantByBarcode(barcode)`, que resuelve el escaneo. Ver [barcodes.md](./barcodes.md).
 
+### Punto de venta
+
+Detrás de `GqlAuthGuard` + `TenantGuard`. **Sin `StoreOwnerGuard`**: cobrar y abrir caja es lo que hace el vendedor, y exigir al dueño dejaría la tienda sin vender la mitad del día. Lo único reservado al dueño es el retiro de efectivo, que lo comprueba el servicio.
+
+| Operación | Qué hace |
+|---|---|
+| `myCashSession(storeUuid, branchUuid)` | El turno abierto de quien pregunta, o `null`. Es lo que el punto de venta usa para decidir si deja vender |
+| `cashSessionSummary(storeUuid, sessionUuid)` | El arqueo: la gaveta y, aparte, lo que no está en ella |
+| `cashMovements(storeUuid, sessionUuid)` | El libro de la gaveta, en orden de ocurrencia. Incluye `CLOSING` |
+| `cashSessions(storeUuid, branchUuid, status, from, to)` | Historial de turnos. `from`/`to` se comparan contra la **apertura** |
+| `openCashSession` | Abre el turno contando el fondo |
+| `registerCashMovement` | Retiro (solo dueño) o ingreso de cambio. Motivo obligatorio |
+| `closeCashSession` | Cierra con el conteo físico. El esperado lo calcula el servidor |
+| `createSale` | Cobra: venta, líneas, impuestos, pagos, inventario, caja y fiado en **una transacción** |
+| `parkSale` | Guarda la venta sin cobrarla (`DRAFT`). No toca inventario, ni caja, ni fiado |
+| `discardParkedSale` | Borra una pausada. Nunca movió nada |
+| `cancelSale` | Anula una venta **del turno abierto**: devuelve mercadería, efectivo y crédito |
+
+Cinco cosas de estas operaciones que no son evidentes:
+
+- **`createSale` devuelve `SaleReceipt`, no `SuccessResponse`.** Es la única excepción del backend, y está pensada: al cobrar hay que imprimir el ticket y decir el vuelto, y una segunda consulta en ese momento es la peor que se puede pedir.
+- **Los totales los calcula el servidor.** El cliente manda qué se vendió y cómo se pagó; el precio, el impuesto y el descuento se resuelven en `CheckoutService`. Si el total llegara hecho, esas reglas vivirían en dos sitios.
+- **Sin caja abierta no se vende.** `createSale` exige turno antes de calcular nada.
+- **Pasarse del límite de crédito no bloquea, pero exige `overLimitApproved`**, para que quede la huella de que alguien lo autorizó.
+- **Anular solo alcanza al turno abierto.** Deshacer una venta de ayer es una devolución, que es otro documento.
+
 ### Reportes de la tienda
 
 Detrás de `GqlAuthGuard` + `TenantGuard` + **`StoreOwnerGuard`**: pertenecer a la tienda no basta para ver la utilidad del negocio, quién vendió cuánto o a quién se le debe.

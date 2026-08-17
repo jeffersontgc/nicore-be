@@ -1,4 +1,9 @@
-import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { ConfigType } from '@nestjs/config';
 import { DataSource, IsNull, Repository } from 'typeorm';
@@ -224,9 +229,7 @@ export class PasswordResetService {
       where: { tokenHash: this.hash(token) },
     });
 
-    return Boolean(
-      row && !row.usedAt && row.expiresAt.getTime() > Date.now(),
-    );
+    return Boolean(row && !row.usedAt && row.expiresAt.getTime() > Date.now());
   }
 
   // ─── Helpers internos ───────────────────────────────────────────────────────

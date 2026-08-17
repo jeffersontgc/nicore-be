@@ -85,7 +85,9 @@ export class SalesService {
         store: true,
         storeBranch: true,
         priceList: true,
-        items: true,
+        // La variante de cada línea hace falta para retomar una venta pausada:
+        // sin su uuid, el carrito no puede volver a armarse.
+        items: { productVariant: true },
       },
     });
     if (!sale) {

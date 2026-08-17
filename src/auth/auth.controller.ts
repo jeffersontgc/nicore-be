@@ -144,7 +144,9 @@ export class AuthController {
 
   @Post('reset-password')
   @Throttle({ strict: {} })
-  @ApiOperation({ summary: 'Canjea el token del correo por una contraseña nueva' })
+  @ApiOperation({
+    summary: 'Canjea el token del correo por una contraseña nueva',
+  })
   resetPassword(
     @Body() input: ResetPasswordInput,
     @Req() req: Request,
@@ -157,10 +159,10 @@ export class AuthController {
 
   @Get('reset-password/valid')
   @Throttle({ strict: {} })
-  @ApiOperation({ summary: 'Dice si un token de restablecimiento sigue sirviendo' })
-  passwordResetTokenValid(
-    @Query('token') token: string,
-  ): Promise<boolean> {
+  @ApiOperation({
+    summary: 'Dice si un token de restablecimiento sigue sirviendo',
+  })
+  passwordResetTokenValid(@Query('token') token: string): Promise<boolean> {
     return this.passwordResetService.isValid(token ?? '');
   }
 

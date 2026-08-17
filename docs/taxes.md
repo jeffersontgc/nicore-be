@@ -2,9 +2,20 @@
 
 Cómo se resuelve el IVA en las ventas de una tienda.
 
-> **Estado: modelo completo.** Las tablas existen y el interruptor por tienda se
-> agregó en la migración `1755800000000-StoreTaxEnabled`. Falta el cálculo en la
-> venta, que se hará con las mutaciones del punto de venta.
+> **Estado: completo.** Las tablas existen, el interruptor por tienda se agregó
+> en la migración `1755800000000-StoreTaxEnabled` y **el cálculo está en la
+> venta**: `CheckoutService.aplicarImpuestos` resuelve el impuesto línea por
+> línea, extrayéndolo hacia atrás cuando es inclusivo y sumándolo al final
+> cuando no. Con `tax_enabled` apagado no se calcula nada y el ticket sale sin
+> ninguna línea de impuesto.
+>
+> Comprobado con el caso de la pulpería: dos gaseosas gravadas a C$46 y tres
+> libras de arroz exentas a C$25 dan un total de C$167 con C$12 de IVA — solo el
+> de lo gravado— y C$155 de subtotal.
+>
+> El descuento del total se **prorratea entre las líneas** antes de calcular el
+> impuesto. Sin prorratearlo no se puede saber cuánto impuesto lleva cada línea
+> después de descontar, y el desglose del ticket saldría mal.
 
 ## Tres preguntas, tres lugares distintos
 

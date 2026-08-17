@@ -2,7 +2,16 @@
 
 Venta a crédito informal: el negocio entrega la mercadería y el cliente paga después, en abonos o de una vez. Es la práctica habitual en pulperías, distribuidoras y tiendas de barrio, y suele llevarse en un cuaderno.
 
-> **Estado: diseño acordado, sin implementar.**
+> **Estado: el cargo desde la venta, implementado.** `CustomerCreditService`
+> (`src/customers/services/customer-credit.service.ts`) abre la cuenta si es el
+> primer fiado, la bloquea con `FOR UPDATE`, carga el `CHARGE` y actualiza el
+> saldo — todo dentro de la transacción de la venta. Anular la venta escribe un
+> `REVERSAL`, no borra el cargo: el estado de cuenta tiene que enseñar que se
+> fió y que se quitó, no un hueco.
+>
+> **Falta el abono.** Registrar un `PAYMENT` con su entrada a caja, la lista de
+> deudores y el estado de cuenta siguen por escribir. El reporte de fiado ya los
+> lee (`storeCreditReport`).
 
 ## 1. El principio: el deudor es un cliente
 

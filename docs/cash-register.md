@@ -97,6 +97,24 @@ Lo que se añade:
 | `cash_session_per_user` en `store_settings` y `branch_settings` | La configuración de la sección 5 |
 | `created_at` / `updated_at` en `cash_registers` | La tabla no tenía timestamps |
 
-## 8. Pendiente
+## 8. Implementado
 
-El cálculo del esperado y el registro de movimientos van con las mutaciones de venta, que se construyen junto al frontend. El modelo queda listo para recibirlos.
+`CashSessionsService` (`src/cash-registers/services/cash-sessions.service.ts`) y su resolver. Siete operaciones: `myCashSession`, `cashSessionSummary`, `cashMovements`, `cashSessions`, `openCashSession`, `registerCashMovement` y `closeCashSession`.
+
+El alta de cajas vive aparte, en `CashRegistersService`: `createCashRegister` y `updateCashRegister`, ambas con `StoreOwnerGuard`. Una caja se **desactiva**, nunca se borra —tendría que llevarse sus turnos por delante— y no se puede desactivar con un turno abierto, que quedaría sin sitio donde cerrarse. Tampoco se puede mover de sucursal: sus arqueos ya están contados donde ocurrieron.
+
+Cinco cosas de la implementación que conviene tener escritas:
+
+**El esperado se calcula desde `cash_movements`, no desde las ventas.** La gaveta es un libro de entradas y salidas, y hay entradas que no son venta —abonos, ingresos de cambio— y ventas que no son entrada —la fiada, la tarjeta—. Sumar ventas daría otro número, y sería el equivocado. La apertura también deja su movimiento (`OPENING`), así que la gaveta se explica leyendo una sola tabla de principio a fin.
+
+Convención de signo: `OPENING`, `SALE`, `CREDIT_PAYMENT` y `DEPOSIT` entran positivos; `REFUND` y `WITHDRAWAL` se guardan positivos y se restan; `ADJUSTMENT` se guarda con su signo. `CLOSING` no cuenta —es el asiento de la diferencia, no dinero que se movió—.
+
+**El desglose por método pidió una columna nueva.** El efectivo se podía reconstruir por `cash_movements.sale_payment_id`, pero la tarjeta y la transferencia no dejan movimiento de caja, y por rango de horas la cuenta se mezcla con la de otra caja de la misma sucursal. Se agregó `sales.cash_session_id` en la migración `1756100000000-PosWritePath`.
+
+**El esperado nunca viaja en la petición de cierre.** Solo el conteo. Aceptarlo del cliente sería dejar que la pantalla decida si la caja cuadró.
+
+**El `id` del usuario validado viaja como texto.** `users.id` es `bigint` y TypeORM lo entrega como cadena, así que comparar `opened_by` contra `user.id` con `===` da siempre falso. Con `cash_session_per_user` encendido —el valor por defecto— eso hacía que `myCashSession` no encontrara nunca el turno propio: el cajero veía "la caja está cerrada" con su turno abierto delante, y `close` le negaba cerrar el suyo salvo que fuera dueño. Los dos lados se convierten con `Number()`.
+
+**Lo que devuelven las mutaciones se relee con sus relaciones.** `save` de TypeORM trae solo las columnas, y `CashRegisterSession.cashRegister` y `CashRegister.storeBranch` no son nulables en el esquema de GraphQL. Sin releer, la operación se ejecuta de verdad pero la respuesta falla con *Cannot return null for non-nullable field*, y quien está en el mostrador ve un error sobre algo que sí ocurrió.
+
+Lo que sigue fuera: el aviso de la sesión que quedó abierta de ayer —el modelo lo permite, falta el proceso que la detecte— y el corte del día sumando las sesiones de la jornada, que es un reporte y vive en `dashboards`.

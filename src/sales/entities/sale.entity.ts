@@ -19,6 +19,7 @@ import { User } from '../../users/entities/user.entity';
 import { UserTenant } from '../../users/entities/user-tenant.entity';
 import { PriceList } from '../../products/entities/price-list.entity';
 import { JournalEntry } from '../../accounting/entities/journal-entry.entity';
+import { CashRegisterSession } from '../../cash-registers/entities/cash-register-session.entity';
 import { SalesOrder } from './sales-order.entity';
 import { SalesQuote } from './sales-quote.entity';
 import { SaleItem } from './sale-item.entity';
@@ -298,6 +299,36 @@ export class Sale {
   @Column({ name: 'cancellation_reason', type: 'text', nullable: true })
   @Field(() => String, { nullable: true })
   cancellationReason?: string;
+
+  /**
+   * Nota que el cajero escribe mientras vende.
+   *
+   * No es lo mismo que `cancellationReason`, que explica por qué se anuló: esta
+   * acompaña a la venta viva —"pasa a retirar el jueves", "pidió factura"— y
+   * sale en el ticket. Migración `1756100000000-PosWritePath`.
+   */
+  @Column({ name: 'notes', type: 'text', nullable: true })
+  @Field(() => String, { nullable: true })
+  notes?: string;
+
+  @Column({ name: 'cash_session_id', type: 'bigint', nullable: true })
+  @HideField()
+  cashSessionId?: number;
+
+  /**
+   * Turno de caja en el que se registró la venta.
+   *
+   * Es lo que permite que el cierre enseñe el desglose por método de pago: la
+   * tarjeta y la transferencia no dejan movimiento de caja —no tocan la
+   * gaveta— así que sin este enlace habría que adivinarlas por rango de horas.
+   */
+  @ManyToOne(() => CashRegisterSession, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
+  @JoinColumn({ name: 'cash_session_id' })
+  @Field(() => CashRegisterSession, { nullable: true })
+  cashSession?: Relation<CashRegisterSession>;
 
   /** Fecha/hora en que la venta se completó */
   @Column({ name: 'completed_at', type: 'timestamptz', nullable: true })

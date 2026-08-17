@@ -4,6 +4,7 @@ import { Customer } from './entities/customer.entity';
 import { CustomerAddress } from './entities/customer-address.entity';
 import { CustomerCreditAccount } from './entities/customer-credit-account.entity';
 import { CustomerCreditTransaction } from './entities/customer-credit-transaction.entity';
+import { CustomerCreditService } from './services/customer-credit.service';
 import { CustomersService } from './services/customers.service';
 import { CustomersResolver } from './resolvers/customers.resolver';
 
@@ -17,7 +18,8 @@ import { CustomersResolver } from './resolvers/customers.resolver';
       CustomerCreditTransaction,
     ]),
   ],
-  providers: [CustomersService, CustomersResolver],
-  exports: [TypeOrmModule, CustomersService],
+  providers: [CustomersService, CustomerCreditService, CustomersResolver],
+  // El fiado lo carga la venta dentro de su transacción, de ahí la exportación.
+  exports: [TypeOrmModule, CustomersService, CustomerCreditService],
 })
 export class CustomersModule {}

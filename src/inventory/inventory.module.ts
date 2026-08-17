@@ -12,6 +12,7 @@ import { InventorySerial } from './entities/inventory-serial.entity';
 import { StockTransfer } from './entities/stock-transfer.entity';
 import { StockTransferItem } from './entities/stock-transfer-item.entity';
 import { InventoryResolver } from './resolvers/inventory.resolver';
+import { InventoryPostingService } from './services/inventory-posting.service';
 import { InventoryService } from './services/inventory.service';
 
 /**
@@ -34,7 +35,9 @@ import { InventoryService } from './services/inventory.service';
       InventoryReservation,
     ]),
   ],
-  providers: [InventoryService, InventoryResolver],
-  exports: [TypeOrmModule, InventoryService],
+  providers: [InventoryService, InventoryPostingService, InventoryResolver],
+  // `InventoryPostingService` sale del módulo porque la venta, la compra y el
+  // ajuste tienen que mover existencias dentro de **su** transacción.
+  exports: [TypeOrmModule, InventoryService, InventoryPostingService],
 })
 export class InventoryModule {}
