@@ -41,7 +41,7 @@ type SuccessResponse {
 
 **Alcance:** los resolvers de datos de tienda llevan además `TenantGuard` a nivel de clase y aceptan `storeUuid`. El guard verifica que esa tienda sea de la membresía del token **antes** de que la consulta llegue al servicio; si no lo es, responde 403. Ver [multi-tenant.md](./multi-tenant.md).
 
-Los resolvers de plataforma (`billing`, `dashboards`) llevan `PlatformAdminGuard` en vez de `TenantGuard`: exigen un rol de alcance `SYSTEM`.
+Los resolvers de plataforma (`billing`, y el del console en `dashboards`) llevan `PlatformAdminGuard` en vez de `TenantGuard`: exigen un rol de alcance `SYSTEM`. `dashboards` tiene los dos lados — el del console con `PlatformAdminGuard` y los reportes de tienda con `TenantGuard` + `StoreOwnerGuard`.
 
 **Profundidad máxima de consulta: 7 niveles** (`depthLimit(7)`). Consultas más profundas se rechazan antes de ejecutarse.
 
@@ -91,6 +91,29 @@ query    { mySuspension: SuspensionDetail }   # única query que responde una se
 
 `products` expone además `variantByBarcode(barcode)`, que resuelve el escaneo. Ver [barcodes.md](./barcodes.md).
 
+### Reportes de la tienda
+
+Detrás de `GqlAuthGuard` + `TenantGuard` + **`StoreOwnerGuard`**: pertenecer a la tienda no basta para ver la utilidad del negocio, quién vendió cuánto o a quién se le debe.
+
+| Query | Argumentos | Devuelve |
+|---|---|---|
+| `storeReportSummary` | `storeUuid!`, `branchUuid`, `from`, `to` | Vendido, cobrado, fiado, utilidad, gastos, resultado y la serie diaria |
+| `storeSalesBreakdown` | ídem | Por forma de pago, sucursal, persona, hora y día de la semana |
+| `storeProductPerformance` | ídem + `limit` | Los que más facturan, más salen y más dejan; por categoría; cuántos no se vendieron |
+| `storeInventoryReport` | `storeUuid!`, `branchUuid`, `staleDays`, `limit` | Valor de existencias, stock bajo y lo que no rota |
+| `storeCreditReport` | rango + `limit` | Saldo, mora por antigüedad y quién debe más |
+| `storeCashReport` | rango | Turnos con su diferencia, y el neto por cajero |
+| `storeExpensesReport` | rango + `limit` | Gastos por categoría y compras por proveedor |
+| `storeSalesTrend` | `storeUuid!`, `branchUuid`, `months` | Serie mensual sin huecos |
+
+Tres cosas de estas consultas que no son evidentes:
+
+- **`storeUuid` es obligatorio**, a diferencia del resto del API. Todo lo que agrupa por fecha convierte a `stores.timezone`, y con varias tiendas no hay una sola zona que aplicar.
+- **Sin `from`/`to` se usa el mes en curso**, y el período resuelto vuelve en `period { from to timezone currencyCode taxEnabled }` para que la pantalla sepa qué está pintando.
+- **El rango tiene tope de 366 días.** Más allá, `BadRequestException`: la serie diaria genera una fila por día.
+
+`storeInventoryReport` no acepta fechas: no hay histórico de saldos por fecha en el modelo. El detalle, en [dashboards.md](./dashboards.md).
+
 ### Queries de plataforma
 
 Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
@@ -98,7 +121,7 @@ Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
 | Módulo | Operaciones |
 |---|---|
 | billing | `overdueStores`, `platformCharges`, `platformPayments` (paginados), `storeCharges(storeUuid)`, `platformCharge(uuid)`, `collectionSummary(dateFrom, dateTo)` |
-| dashboards | `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding` |
+| dashboards | `consoleOverview`, `consolePortfolio`, `consoleCollections`, `consoleGrowth`, `consoleTrialsEnding` — los reportes de tienda del mismo módulo van con `TenantGuard`, no con este |
 | stores | `platformStores` (paginado, con filtros), `platformStore(uuid)`, `createStore` |
 | subscriptions | `platformModules`, `platformBusinessTypes` |
 | users | `platformUsers` (paginado) |

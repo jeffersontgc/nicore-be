@@ -3,11 +3,16 @@
 El módulo que le muestra al dueño qué pasó en su negocio, bajando de mes a día,
 de día a persona, y de persona a la venta.
 
-> **Estado: reglas fijadas e índices creados** (migración
-> `1755900000000-SalesHistoryIndexes`). Las consultas están por escribir.
+> **Estado: reglas fijadas, índices creados** (migración
+> `1755900000000-SalesHistoryIndexes`) **y aplicadas en los reportes de la
+> tienda** (`src/dashboards/`, ver [dashboards.md](./dashboards.md)).
 >
-> Este documento existe para que no haya que volver a discutir las reglas cuando
-> se escriban. Tres de ellas dan números equivocados **sin lanzar ningún error**.
+> Lo que sigue pendiente es el **recorrido de detalle** —del día a la persona y
+> de la persona a la venta—: los reportes agregan, pero todavía no dejan abrir
+> el ticket. Las reglas son las mismas cuando se escriba.
+>
+> Este documento existe para que no haya que volver a discutir las reglas. Tres
+> de ellas dan números equivocados **sin lanzar ningún error**.
 
 ## El recorrido
 
@@ -35,13 +40,15 @@ siguiente**. Una pulpería que cierra a las 8 o 9 vería un tercio de su jornada
 en la fecha equivocada, y sus totales no cuadrarían con lo que contó en la caja.
 No hay excepción ni advertencia: solo el reporte mal.
 
-Toda consulta de este módulo agrupa así, leyendo `store_settings.timezone`:
+Toda consulta de este módulo agrupa así, leyendo la zona de la tienda:
 
 ```sql
 (s.completed_at AT TIME ZONE st.timezone)::date AS dia
 ```
 
-`store_settings.timezone` ya existe y trae `America/Managua` por defecto.
+La columna es **`stores.timezone`**, que trae `America/Managua` por defecto.
+`store_settings` no tiene zona: la de la sucursal existe (`branch_settings.
+timezone`, nullable) pero no se usa aquí — el reporte es del negocio.
 
 ## Regla 2 · `completed_at` define el día
 
