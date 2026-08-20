@@ -358,7 +358,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += money(row.total);
       } else {
@@ -503,7 +503,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += total;
       } else {
@@ -597,7 +597,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += total;
       } else {
@@ -679,7 +679,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += value;
       } else {
@@ -813,7 +813,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += total;
       } else {
@@ -894,7 +894,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += value;
       } else {
@@ -988,7 +988,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += value;
       } else {
@@ -1087,7 +1087,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += absolute;
       } else {
@@ -1175,7 +1175,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += absolute;
       } else {
@@ -1267,7 +1267,7 @@ export class PostingService {
         userId,
       });
 
-      if (written) {
+      if (written !== null) {
         posted += 1;
         amount += absolute;
       } else {
@@ -1288,9 +1288,15 @@ export class PostingService {
    * en el índice único de la base y no en la comprobación previa, que es solo
    * un atajo para no intentar el insert.
    *
-   * Devuelve `false` cuando el documento ya tenía asiento —no es un error, es
-   * el caso normal de volver a barrer un mes— y lanza cuando el asiento está
-   * mal, que sí lo es.
+   * Devuelve **el id del asiento** que escribió, o `null` cuando el documento
+   * ya tenía uno —no es un error, es el caso normal de volver a barrer un mes—.
+   * Lanza cuando el asiento está mal, que sí lo es.
+   *
+   * Devuelve el id y no un booleano porque quien lo llama suele necesitarlo:
+   * la liquidación de comisiones guarda a qué asiento fue, y la reversión de un
+   * asiento necesita enlazar los dos. Deducirlo después con un
+   * `ORDER BY id DESC LIMIT 1` funciona hasta que dos peticiones escriben a la
+   * vez.
    */
   async write(
     manager: EntityManager,
@@ -1307,7 +1313,7 @@ export class PostingService {
       /** Un asiento manual nace en borrador; los del motor nacen asentados. */
       asDraft?: boolean;
     },
-  ): Promise<boolean> {
+  ): Promise<number | null> {
     const debits = input.lines.reduce(
       (sum, line) => sum + cents(line.debit),
       0,
@@ -1406,7 +1412,7 @@ export class PostingService {
 
     // Sin fila devuelta, el índice único rechazó el insert: ya estaba
     // contabilizado. No es un error.
-    if (inserted.length === 0) return false;
+    if (inserted.length === 0) return null;
 
     const entryId = Number(inserted[0].id);
 
@@ -1443,7 +1449,7 @@ export class PostingService {
     // El documento guarda a qué asiento fue, para poder ir del uno al otro.
     await this.linkSource(manager, input.sourceType, input.sourceId, entryId);
 
-    return true;
+    return entryId;
   }
 
   /** Deja el documento apuntando a su asiento, cuando la tabla lo permite. */

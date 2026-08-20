@@ -45,7 +45,9 @@ Queries de plataforma: `platformStores` (paginado, con filtros), `platformStore`
 ### `employees`
 14 entidades: `Employee`, `EmployeeUser`, `EmployeeBranch`, `Department`, `Position`, `EmployeePosition`, `EmployeeContract`, `EmployeeCompensation`, `EmployeeSchedule`, `EmployeeAttendance`, `EmployeeLeaveType`, `EmployeeLeave`, `EmployeeDocument`, `EmployeeStatusHistory`.
 Queries: `employees` (paginado), `employee`, `departments`, `positions`.
-`EmployeeUser` vincula opcionalmente un empleado con una cuenta de usuario: no todo empleado accede al sistema.
+Vistas: `employeeDirectory` (14 filtros), `employeeProfile`, `attendanceView`, `leavesView`, `departmentsView`, `positionsView`, `leaveTypesView`.
+Mutations: `saveEmployee`, `setEmployeeStatus`, `saveEmployeeContract`, `saveEmployeeCompensation`, `saveEmployeeSchedule`, `employeeCheckIn`, `employeeCheckOut`, `adjustAttendance`, `requestEmployeeLeave`, `resolveEmployeeLeave`, `cancelEmployeeLeave`, `saveLeaveType`, `saveEmployeeDocument`, `deleteEmployeeDocument`, `saveDepartment`, `savePosition`.
+`EmployeeUser` vincula opcionalmente un empleado con una cuenta de usuario: no todo empleado accede al sistema. **Terminar a alguien desactiva esa cuenta** en la misma transacción. `StoreOwnerGuard` cubre también las lecturas: la ficha expone sueldos. Ver [staff.md](./staff.md).
 
 ## Catálogo y clientes
 
@@ -217,8 +219,11 @@ Tres servicios: `ExpensesService` lee por entidad, `ExpensesWriteService` maneja
 **Serie propia.** `EXPENSE` se anadio a `document_type` en la migracion `1756500000000-ExpenseDocuments`. El gasto de tienda -sin sucursal- se numera contra la principal: `document_sequences` se indexa por sucursal y dos NULL no chocan en un indice unico.
 
 ### `commissions`
-Entidades: `CommissionPlan`, `CommissionRule`, `EmployeeCommissionPlan`, `CommissionEntry`.
+Entidades: `CommissionPlan`, `CommissionRule`, `EmployeeCommissionPlan`, `CommissionEntry`, `CommissionSettlement`.
 Queries: `commissionEntries` (paginado), `commissionPlans`, `commissionPlan`.
+Vistas: `commissionOverview`, `commissionEntriesView` (13 filtros), `commissionPlansView`, `commissionAssignments`, `commissionSettlements`.
+Mutations: `accrueCommissions`, `saveCommissionPlan`, `saveCommissionRule`, `deactivateCommissionRule`, `assignCommissionPlan`, `endCommissionAssignment`, `approveCommissions`, `unapproveCommissions`, `cancelCommissionEntry`, `createCommissionSettlement`, `payCommissionSettlement`, `cancelCommissionSettlement`.
+La comisión se gana **al cobrar**: el motor calcula lo que debería estar devengado según lo cobrado de cada venta y escribe la diferencia, así que el registro solo crece y volver a calcular es seguro. Aprobar y pagar escriben por `PostingService`; pagar en efectivo registra un retiro de caja. Importa `AccountingModule`. Ver [commissions.md](./commissions.md).
 
 ### `exchange-rates`
 Entidades: `Currency`, `ExchangeRate`.

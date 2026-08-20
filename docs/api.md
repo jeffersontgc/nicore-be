@@ -71,7 +71,7 @@ query    { mySuspension: SuspensionDetail }   # única query que responde una se
 | users | `users` | `user`, `me` | `myTenants` |
 | roles | — | `role` | `roles`, `permissions` |
 | stores | `stores` | `store` | `businessTypes`, `storeBranches` |
-| employees | `employees` | `employee` | `departments`, `positions` |
+| employees | `employees`, `employeeDirectory`, `attendanceView`, `leavesView` | `employee`, `employeeProfile` | `departments`, `positions`, `departmentsView`, `positionsView`, `leaveTypesView` |
 | products | `products` | `product` | `categories`, `brands`, `units`, `taxes`, `priceLists` |
 | customers | `customers` | `customer` | `customerAddresses` |
 | suppliers | `suppliers` | `supplier` | — |
@@ -82,7 +82,7 @@ query    { mySuspension: SuspensionDetail }   # única query que responde una se
 | deliveries | `deliveries` | `delivery` | — |
 | accounting | `journalEntries` | `journalEntry` | `accounts`, `financialAccounts` |
 | expenses | `expenses` | `expense` | `expenseCategories` |
-| commissions | `commissionEntries` | `commissionPlan` | `commissionPlans` |
+| commissions | `commissionEntries`, `commissionEntriesView` | `commissionPlan` | `commissionPlans`, `commissionOverview`, `commissionPlansView`, `commissionAssignments`, `commissionSettlements` |
 | exchange-rates | `exchangeRates` | — | `currencies`, `exchangeRate`, `convertCurrency` |
 | subscriptions | — | — | `mySubscription`, `myEnabledModules`, `myLimits`, `plans`, `modules` |
 | notifications | `myNotifications` | `notification` | — |
@@ -143,6 +143,61 @@ Seis cosas que no son evidentes:
 - **Revertir deja el original en `POSTED`.** Los dos asientos se quedan en el balance y suman cero; que está revertido se sabe por `reversed_entry_id`. Marcarlo `REVERSED` haría que los informes —que solo cuentan lo `POSTED`— lo quitaran dos veces.
 
 Detalle completo en [accounting.md](./accounting.md).
+
+### Comisiones
+
+**Toda la lectura lleva `StoreOwnerGuard`.** El listado dice lo que gana cada
+persona del equipo, y eso no es asunto del mostrador.
+
+| Operación | Qué hace |
+|---|---|
+| `commissionOverview(from, to)` | Lo devengado, autorizado, pagado y lo que se debe, con una fila por persona. Trae `unaccruedSaleCount` y `sellersWithoutPlan` |
+| `commissionEntriesView(...)` | Las comisiones con **trece filtros**. Cada una con la venta de la que salió, la regla, y qué proporción estaba cobrada |
+| `commissionPlansView(includeInactive)` | Los planes con sus reglas, cuánta gente los tiene y cuánto ha devengado cada regla |
+| `commissionAssignments` / `commissionSettlements` | Quién tiene qué plan, y los documentos de pago |
+| `accrueCommissions(from, to)` | El barrido. Devuelve el detalle por persona: creadas, ajustes, sin cambios e importe |
+| `saveCommissionPlan` / `saveCommissionRule` / `deactivateCommissionRule` | El plan y sus reglas |
+| `assignCommissionPlan` / `endCommissionAssignment` | A quién se le aplica y desde cuándo |
+| `approveCommissions` / `unapproveCommissions` / `cancelCommissionEntry` | El juicio del dueño |
+| `createCommissionSettlement` / `payCommissionSettlement` / `cancelCommissionSettlement` | El documento y el pago |
+
+Seis cosas que no son evidentes:
+
+- **La comisión se gana al cobrar.** `accrueCommissions` no calcula "la comisión de esta venta": calcula cuánto debería estar devengado según lo cobrado y escribe **la diferencia**. Volver a llamarlo sin cambios no escribe nada.
+- **Nunca modifica una comisión existente.** Un abono nuevo añade una línea; una devolución añade un ajuste en negativo. El registro solo crece, así que una comisión ya aprobada no cambia de importe a espaldas de nadie.
+- **Los porcentajes compiten, los montos fijos se suman.** Cada línea de la venta paga por un solo porcentaje, el más específico. Con "5 % en todo" y "8 % en ferretería", una llave paga 8 %, no 13 %.
+- **`approveCommissions` aprueba todo lo pendiente del rango**, positivo y negativo. Aprobar lo que suma y dejar los descuentos para después sería elegir a conveniencia.
+- **`unapproveCommissions` escribe el asiento contrario.** Aprobar contabiliza el gasto; devolver a pendiente sin revertirlo dejaba el gasto en los libros y al volver a aprobar se contabilizaba dos veces. El devengo no tiene documento de origen, así que el índice de idempotencia no lo cubre.
+- **`payCommissionSettlement` en efectivo exige caja abierta** y registra un retiro. Sin eso, el arqueo cerraría con un faltante sin explicación. Una liquidación nunca queda negativa: lo que sobra pasa al período siguiente.
+
+Detalle completo en [commissions.md](./commissions.md).
+
+### Personal
+
+**Toda la lectura lleva `StoreOwnerGuard`:** la ficha expone sueldos.
+
+| Operación | Qué hace |
+|---|---|
+| `employeeDirectory(...)` | El directorio con **catorce filtros**. Cada fila con si está fichada, su contrato, sus horas del rango y su sueldo |
+| `employeeProfile(employeeUuid, from, to)` | El expediente entero: contratos, sueldos, horario, papeles, permisos, jornadas e historial |
+| `attendanceView(...)` | Las jornadas, con lo trabajado y lo extra calculados contra el horario |
+| `leavesView(...)` | Los permisos, con `pendingCount`, `paidDayCount` y `unpaidDayCount` |
+| `saveEmployee` / `setEmployeeStatus` | El alta y los cambios de situación |
+| `employeeCheckIn` / `employeeCheckOut` / `adjustAttendance` | El reloj y sus correcciones |
+| `requestEmployeeLeave` / `resolveEmployeeLeave` / `cancelEmployeeLeave` | El ciclo del permiso |
+| `saveEmployeeContract` / `saveEmployeeCompensation` / `saveEmployeeSchedule` | Contrato, sueldo y horario |
+| `saveEmployeeDocument` / `deleteEmployeeDocument` | Los papeles (hoy se guarda el enlace, no el archivo) |
+| `saveDepartment` / `savePosition` / `saveLeaveType` | Los catálogos |
+
+Cinco cosas que no son evidentes:
+
+- **`setEmployeeStatus` a `TERMINATED` desactiva la cuenta de usuario enlazada**, y cierra contrato, plan de comisión y sucursales en la misma transacción. Alguien despedido con la cuenta activa puede entrar al punto de venta y vender.
+- **`saveEmployee` no crea acceso al sistema.** El expediente y la cuenta son cosas distintas; para el alta con cuenta está `createSeller` en `users`.
+- **Un solo turno abierto por persona**, garantizado por un índice único parcial. `employeeCheckIn` da **diez minutos de gracia** antes de marcar `LATE`.
+- **Lo trabajado y lo extra se calculan en SQL** contra el horario, no en el cliente: son la base de un pago.
+- **`pendingLeaveCount` no está acotado al rango**, a diferencia de `leavesView`. Un permiso pendiente casi siempre es del futuro, y el contador tiene que verlo aunque el rango termine hoy.
+
+Detalle completo en [staff.md](./staff.md).
 
 ### Clientes y fiado
 

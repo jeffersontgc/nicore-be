@@ -16,7 +16,10 @@ import { EmployeeStatusHistory } from './entities/employee-status-history.entity
 import { EmployeeUser } from './entities/employee-user.entity';
 import { Position } from './entities/position.entity';
 import { EmployeesResolver } from './resolvers/employees.resolver';
+import { EmployeeViewsResolver } from './resolvers/employee-views.resolver';
 import { EmployeesService } from './services/employees.service';
+import { EmployeesWriteService } from './services/employees-write.service';
+import { EmployeeViewsService } from './services/employee-views.service';
 
 /** Módulo de gestión de empleados (RRHH). */
 @Module({
@@ -40,7 +43,13 @@ import { EmployeesService } from './services/employees.service';
       Store,
     ]),
   ],
-  providers: [EmployeesService, EmployeesResolver],
+  providers: [
+    EmployeesService,
+    EmployeesWriteService,
+    EmployeeViewsService,
+    EmployeesResolver,
+    EmployeeViewsResolver,
+  ],
   exports: [TypeOrmModule, EmployeesService],
 })
 export class EmployeesModule {}

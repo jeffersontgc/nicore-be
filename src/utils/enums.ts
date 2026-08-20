@@ -651,3 +651,87 @@ registerEnumType(ExchangeRateSource, { name: 'ExchangeRateSource' });
 registerEnumType(SubscriptionStatus, { name: 'SubscriptionStatus' });
 registerEnumType(ChargeStatus, { name: 'ChargeStatus' });
 registerEnumType(PlatformPaymentMethod, { name: 'PlatformPaymentMethod' });
+
+// ─── Personal ────────────────────────────────────────────────────────────────
+
+/**
+ * En qué situación está una persona.
+ *
+ * Las columnas de estado del módulo de personal eran `varchar` sin restricción y
+ * aceptaban cualquier cadena. Estos enums son el vocabulario, y la migración
+ * `StaffAndCommissions` lo pone también en la base con un `CHECK`: validar solo
+ * en la aplicación funciona hasta que un importador escribe `activo` en
+ * minúscula y esa persona desaparece de la pantalla sin que nada falle.
+ */
+export enum EmployeeStatus {
+  ACTIVE = 'ACTIVE',
+  /** De vacaciones o de permiso: sigue siendo del equipo. */
+  ON_LEAVE = 'ON_LEAVE',
+  SUSPENDED = 'SUSPENDED',
+  TERMINATED = 'TERMINATED',
+}
+
+export enum ContractType {
+  PERMANENT = 'PERMANENT',
+  FIXED_TERM = 'FIXED_TERM',
+  TEMPORARY = 'TEMPORARY',
+  PART_TIME = 'PART_TIME',
+  /** Por servicios profesionales: no es relación laboral. */
+  SERVICES = 'SERVICES',
+}
+
+export enum ContractStatus {
+  ACTIVE = 'ACTIVE',
+  EXPIRED = 'EXPIRED',
+  TERMINATED = 'TERMINATED',
+}
+
+export enum CompensationType {
+  BASE_SALARY = 'BASE_SALARY',
+  /** Lo que se paga aparte del sueldo: transporte, alimentación. */
+  ALLOWANCE = 'ALLOWANCE',
+  BONUS = 'BONUS',
+  /** El precio de la hora extra, no un importe pagado. */
+  OVERTIME_RATE = 'OVERTIME_RATE',
+  OTHER = 'OTHER',
+}
+
+export enum AttendanceStatus {
+  PRESENT = 'PRESENT',
+  LATE = 'LATE',
+  ABSENT = 'ABSENT',
+  /** Faltó con permiso. */
+  EXCUSED = 'EXCUSED',
+  HOLIDAY = 'HOLIDAY',
+}
+
+export enum LeaveStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum EmployeeDocumentType {
+  IDENTITY = 'IDENTITY',
+  CONTRACT = 'CONTRACT',
+  CERTIFICATE = 'CERTIFICATE',
+  MEDICAL = 'MEDICAL',
+  OTHER = 'OTHER',
+}
+
+/** En qué va una liquidación de comisiones. */
+export enum SettlementStatus {
+  DRAFT = 'DRAFT',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+}
+
+registerEnumType(EmployeeStatus, { name: 'EmployeeStatus' });
+registerEnumType(ContractType, { name: 'ContractType' });
+registerEnumType(ContractStatus, { name: 'ContractStatus' });
+registerEnumType(CompensationType, { name: 'CompensationType' });
+registerEnumType(AttendanceStatus, { name: 'AttendanceStatus' });
+registerEnumType(LeaveStatus, { name: 'LeaveStatus' });
+registerEnumType(EmployeeDocumentType, { name: 'EmployeeDocumentType' });
+registerEnumType(SettlementStatus, { name: 'SettlementStatus' });

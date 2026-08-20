@@ -15,6 +15,9 @@
 | [taxes.md](./taxes.md) | IVA: interruptor por tienda, precio inclusivo y la mezcla de exentos y gravados |
 | [barcodes.md](./barcodes.md) | Códigos de barras: varios por variante, el escaneo y qué se dejó fuera |
 | [store-credit.md](./store-credit.md) | **Diseño acordado, sin implementar.** Fiado: cuenta por tienda, movimiento por sucursal, límites y abonos |
+| [accounting.md](./accounting.md) | Partida doble: motor de asientos, plan de cuentas, informes, cierre y conciliación |
+| [commissions.md](./commissions.md) | Comisiones ganadas al cobrar: motor de devengo, cómo interactúan las reglas, aprobar y liquidar |
+| [staff.md](./staff.md) | Personal: expediente, contratos, sueldos, horario, asistencia y permisos |
 | [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 22 módulos de dominio |
 | [api.md](./api.md) | Referencia de operaciones GraphQL y endpoints REST |
 | [exchange-rates.md](./exchange-rates.md) | Monedas, tasas de cambio con histórico y resolución por fecha |

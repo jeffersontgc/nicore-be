@@ -55,6 +55,7 @@ import {
   SubscriptionStatus,
 } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
+import { affectedRows } from '../../utils/sql/returning';
 
 /** Días entre la emisión del cargo y su vencimiento (docs/plans-and-billing.md). */
 const DIAS_PARA_VENCER = 5;
@@ -1188,14 +1189,13 @@ export class BillingService {
   /**
    * Cuántas filas tocó un `UPDATE … RETURNING`.
    *
-   * TypeORM devuelve `[filas, contador]` y no las filas sueltas, así que un
-   * `.length` directo da **siempre 2** — el resumen decía que había marcado dos
-   * cargos vencidos cuando no había ninguno.
+   * La regla vive en `utils/sql/returning.ts`, no aquí: es una particularidad
+   * del ORM y no de la cobranza, y tenerla escrita en tres módulos garantizaba
+   * que un día se corrigiera solo en dos. Este método se queda como envoltorio
+   * para no tocar sus veinte llamadas.
    */
   private affected(result: unknown): number {
-    if (!Array.isArray(result)) return 0;
-    const [rows] = result as [unknown, number?];
-    return Array.isArray(rows) ? rows.length : 0;
+    return affectedRows(result);
   }
 
   /** Hoy en la zona de Nicore. Ver `dashboards.md`. */

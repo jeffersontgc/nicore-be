@@ -19,6 +19,7 @@ import {
 } from '../dto/accounting.input';
 import { AccountingSetupService } from './accounting-setup.service';
 import { PostingService } from './posting.service';
+import { affectedRows } from '../../utils/sql/returning';
 
 type Row = Record<string, string | null>;
 
@@ -371,7 +372,7 @@ export class AccountingWriteService {
         .toISOString()
         .slice(0, 10);
 
-      await this.posting.write(manager, {
+      const reversalId = await this.posting.write(manager, {
         storeId: entry.storeId,
         journalCode: 'MAN',
         date: today,
@@ -393,18 +394,25 @@ export class AccountingWriteService {
         userId,
       });
 
+      // El id lo devuelve `write`, no se busca con un `ORDER BY id DESC`: esa
+      // búsqueda por descripción encontraba el asiento equivocado si dos
+      // reversiones del mismo asiento entraban a la vez.
+      if (reversalId === null) {
+        throw new ConflictException(
+          'No se pudo escribir la reversión. Volvé a intentar.',
+        );
+      }
+
       const [reversal]: Row[] = await manager.query(
-        `SELECT id::text AS id, entry_number FROM journal_entries
-          WHERE store_id = $1 AND description LIKE $2
-          ORDER BY id DESC LIMIT 1`,
-        [entry.storeId, `Reversión de ${entry.entryNumber}:%`],
+        `SELECT entry_number FROM journal_entries WHERE id = $1`,
+        [reversalId],
       );
 
       await manager.query(
         `UPDATE journal_entries
             SET reversed_entry_id = $2, updated_at = now()
           WHERE id = $1`,
-        [Number(reversal.id), entry.id],
+        [reversalId, entry.id],
       );
 
       // **El original se queda en `POSTED`.** Es contraintuitivo y es lo
@@ -573,14 +581,14 @@ export class AccountingWriteService {
       );
     }
 
-    const result: unknown[] = await this.dataSource.query(
+    const result: unknown = await this.dataSource.query(
       `UPDATE accounting_account_mappings
           SET account_id = $3
         WHERE store_id = $1 AND mapping_code = $2
         RETURNING id`,
       [storeId, mappingCode.trim().toUpperCase(), accountId],
     );
-    if ((result as Row[]).length === 0) {
+    if (affectedRows(result) === 0) {
       throw new NotFoundException(`No existe el enlace ${mappingCode}.`);
     }
 
@@ -897,7 +905,7 @@ export class AccountingWriteService {
     uuid: string,
     reconciled: boolean,
   ): Promise<SuccessResponse> {
-    const result: unknown[] = await this.dataSource.query(
+    const result: unknown = await this.dataSource.query(
       `UPDATE bank_transactions bt
           SET reconciled = $2,
               reconciled_at = CASE WHEN $2 THEN now() ELSE NULL END
@@ -910,7 +918,7 @@ export class AccountingWriteService {
         RETURNING bt.id`,
       [uuid, reconciled, scope.effectiveStoreIds],
     );
-    if ((result as Row[]).length === 0) {
+    if (affectedRows(result) === 0) {
       throw new NotFoundException('Ese movimiento no existe.');
     }
 
