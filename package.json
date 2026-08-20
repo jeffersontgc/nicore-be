@@ -23,7 +23,10 @@
     "migrations:run": "yarn typeorm migration:run -t each",
     "migrations:create": "yarn typeorm migration:create",
     "migrations:revert": "yarn typeorm migration:revert",
-    "seed:system": "ts-node -r tsconfig-paths/register src/database/seeds/system-user.seed.ts"
+    "seed:system": "ts-node -r tsconfig-paths/register src/database/seeds/system-user.seed.ts",
+    "seed:demo": "ts-node -r tsconfig-paths/register src/database/seeds/demo/run.ts",
+    "seed:demo:fresh": "ts-node -r tsconfig-paths/register src/database/seeds/demo/run.ts --fresh",
+    "seed:demo:reset": "ts-node -r tsconfig-paths/register src/database/seeds/demo/reset.ts"
   },
   "dependencies": {
     "@apollo/server": "^5.5.1",

@@ -11,7 +11,9 @@ import { RoleScope, UserStatus, UserTenantStatus } from '../../utils/enums';
  * Seeder para generar el usuario Super Administrador del sistema utilizando TypeORM.
  */
 const seedSuperAdmin = async (): Promise<void> => {
-  const email = (process.env.SYSTEM_EMAIL || 'admin@admin.com').toLowerCase().trim();
+  const email = (process.env.SYSTEM_EMAIL || 'admin@admin.com')
+    .toLowerCase()
+    .trim();
   const password = process.env.SYSTEM_PASSWORD || 'Admin123456!';
   const firstname = process.env.SYSTEM_FIRSTNAME || 'Super';
   const lastname = process.env.SYSTEM_LASTNAME || 'Admin';
@@ -35,7 +37,9 @@ const seedSuperAdmin = async (): Promise<void> => {
       });
 
       if (!systemRole) {
-        throw new Error('No existe el rol SYSTEM. Ejecuta las migraciones primero.');
+        throw new Error(
+          'No existe el rol SYSTEM. Ejecuta las migraciones primero.',
+        );
       }
 
       const passwordHash = await bcrypt.hash(password, 10);
@@ -75,5 +79,3 @@ seedSuperAdmin().catch((error: Error) => {
   console.error(`Error al sembrar super administrador: ${error.message}`);
   process.exit(1);
 });
-
-
