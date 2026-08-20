@@ -110,6 +110,40 @@ Dos cosas que no son evidentes:
 - **El SKU lo puede generar el servidor** a partir del nombre si no llega en la entrada, con sufijo numérico para no chocar. La pantalla del alta manda igual el que enseña: un SKU va impreso en la etiqueta, y que se guarde uno distinto del que se leyó es la clase de sorpresa que hace desconfiar del sistema.
 - **La cadena vacía en `categoryUuid` significa "quitarla"**, y es distinto de no mandar el campo, que significa "dejala como está". Sin esa diferencia no hay forma de desclasificar un producto.
 
+### Contabilidad
+
+**Toda la lectura lleva `StoreOwnerGuard`, no solo la escritura.** Es la excepción a la regla del resto de los módulos, y es a propósito: un vendedor necesita el catálogo y el inventario para atender, pero el estado de resultados dice cuánto gana el negocio y cuánto se lleva cada gasto. Enseñarlo a todo el personal es una decisión que el dueño no tomó.
+
+| Operación | Qué hace |
+|---|---|
+| `accountingOverview` | Si está activa, en qué período, cuántas operaciones faltan por contabilizar y si el libro cuadra |
+| `accountingPending` | Lo que falta, por origen, con el importe y las fechas extremas |
+| `journalView(...)` | El libro diario con once filtros. Cada asiento con su origen y sus `allowedActions` |
+| `journalEntryDetail(uuid)` | El asiento con sus líneas y con quién va cada una |
+| `ledgerView(accountUuid, from, to)` | El mayor de una cuenta, con el saldo corriendo desde el de apertura |
+| `trialBalance(from, to)` | La balanza, con las **dos** parejas de columnas y `isBalanced` |
+| `incomeStatement(from, to)` | Venta neta, costo, margen bruto y utilidad, contra el rango anterior |
+| `balanceSheet(to)` | Activo, pasivo y patrimonio a una fecha, con `isBalanced` |
+| `chartOfAccounts` / `accountingMappings` / `accountingPeriodsView` | El plan, los enlaces del motor y los períodos |
+| `financialAccountsView` / `bankTransactionsView` / `bankReconciliationsView` | El mundo bancario |
+| `activateAccounting` | Siembra plan, diarios y enlaces. **Idempotente** |
+| `postAccountingEntries(from, to)` | El barrido. Devuelve el detalle por origen |
+| `createJournalEntry` … `reverseJournalEntry` | Los asientos a mano |
+| `closeAccountingPeriod` / `reopenAccountingPeriod` / `lockAccountingPeriod` | El ciclo del período |
+| `saveAccount` / `setAccountingMapping` | El plan y a dónde contabiliza el motor |
+| `saveFinancialAccount` … `cancelBankReconciliation` | Banco y conciliación |
+
+Seis cosas que no son evidentes:
+
+- **`postAccountingEntries` devuelve una tabla, no un "listo".** Cada origen corre en su propia transacción: si los ajustes de inventario fallan porque a un artículo le falta el costo, las cuatrocientas ventas ya contabilizadas no se caen con ellos. Hay que poder ver cuál falló.
+- **Es idempotente por un índice único parcial** sobre `(store_id, source_type, source_id)`, no por una comprobación previa: entre comprobar y escribir cabe otra petición, y el resultado sería el balance al doble.
+- **Ningún asiento se escribe descuadrado.** Se comparan cargos y abonos en céntimos enteros antes de insertar, y el error nombra el documento.
+- **`hasPending` viaja con los dos estados financieros.** Presentar una utilidad con doscientas ventas fuera del libro y no decirlo es enseñar un número falso con cara de exacto.
+- **`allowedActions` viaja con cada asiento y con cada período.** Con la regla duplicada en el navegador, un día la pantalla ofrece "anular" en un asiento contabilizado.
+- **Revertir deja el original en `POSTED`.** Los dos asientos se quedan en el balance y suman cero; que está revertido se sabe por `reversed_entry_id`. Marcarlo `REVERSED` haría que los informes —que solo cuentan lo `POSTED`— lo quitaran dos veces.
+
+Detalle completo en [accounting.md](./accounting.md).
+
 ### Clientes y fiado
 
 Lectura con `GqlAuthGuard` + `TenantGuard`. **Casi toda la escritura la hace cualquiera de la tienda**, y en particular **recibir un abono**: quien está en la caja cuando el cliente llega a pagar es quien tiene que poder registrarlo, y hacerlo esperar al dueño acaba con la plata en la gaveta y la anotación en un papel.
@@ -381,6 +415,8 @@ Además de las de autenticación, existen cuatro:
 | `updateMyProfile` | users | `GqlAuthGuard` | Datos del propio usuario |
 | `createSeller` | users | + `TenantGuard`, `StoreOwnerGuard` | Alta de vendedor con su ficha de empleado, en una transacción |
 | `registerExchangeRate` | exchange-rates | `GqlAuthGuard` | Registra o corrige una tasa. Idempotente por par, fecha y fuente |
+| `activateAccounting` | accounting | + `TenantGuard`, `StoreOwnerGuard` | Siembra el plan de cuentas, los diarios y los enlaces. Idempotente |
+| `postAccountingEntries` | accounting | + `TenantGuard`, `StoreOwnerGuard` | Contabiliza la operación del rango. Devuelve el detalle por origen |
 | `deleteExchangeRate` | exchange-rates | + `TenantGuard`, `StoreOwnerGuard` | Borra una tasa de la tienda. Rechaza las globales |
 | `registerPlatformPayment` | billing | + `PlatformAdminGuard` | Cobro de plataforma. Admite parciales y reactiva al saldar |
 | `createStore` | stores | + `PlatformAdminGuard` | Alta completa de una tienda, en una transacción |
