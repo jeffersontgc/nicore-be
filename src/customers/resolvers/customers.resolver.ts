@@ -37,11 +37,19 @@ export class CustomersResolver {
     return this.customersService.findOne(scope, uuid);
   }
 
-  /** Lista las direcciones de un cliente. */
+  /**
+   * Lista las direcciones de un cliente.
+   *
+   * El `storeUuid` no lo lee este método —lo lee TenantGuard de los argumentos
+   * para acotar el alcance—, pero tiene que estar declarado: un argumento que
+   * el esquema no conoce se rechaza con un 400 antes de llegar al guard.
+   */
   @Query(() => [CustomerAddress], { name: 'customerAddresses' })
   customerAddresses(
     @Tenant() scope: TenantScope,
     @Args('customerUuid', { type: () => String }) customerUuid: string,
+    @Args('storeUuid', { type: () => String, nullable: true })
+    _storeUuid?: string,
   ) {
     return this.customersService.findAllAddresses(scope, customerUuid);
   }

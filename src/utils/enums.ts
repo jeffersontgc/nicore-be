@@ -154,6 +154,31 @@ export enum DocumentType {
   RECEIPT = 'RECEIPT',
   INVOICE = 'INVOICE',
   CREDIT_NOTE = 'CREDIT_NOTE',
+  /** Ajuste de inventario por conteo. Documento interno, no fiscal. */
+  ADJUSTMENT = 'ADJUSTMENT',
+  /** Traslado entre sucursales. Documento interno, no fiscal. */
+  TRANSFER = 'TRANSFER',
+  /**
+   * Documentos de compra. Series propias y no compartidas con las de venta:
+   * el índice de `document_sequences` es por tipo, así que reutilizar `ORDER`
+   * pondría el pedido de compra y el de venta a avanzar el mismo contador.
+   */
+  PURCHASE_ORDER = 'PURCHASE_ORDER',
+  PURCHASE_RECEIPT = 'PURCHASE_RECEIPT',
+  PURCHASE_INVOICE = 'PURCHASE_INVOICE',
+  PURCHASE_RETURN = 'PURCHASE_RETURN',
+  /**
+   * Gasto operativo. Documento interno con serie propia: el papel fiscal lo
+   * emitió quien cobró —la factura de la luz, el recibo del alquiler— y esto
+   * numera el registro para poder referirse a él.
+   */
+  EXPENSE = 'EXPENSE',
+  /**
+   * Entrega a domicilio o retiro en tienda. Documento interno, no fiscal: la
+   * factura la emitió la venta, y esto solo numera el despacho para poder
+   * nombrarlo por teléfono —"la entrega ENT-000123"—.
+   */
+  DELIVERY = 'DELIVERY',
 }
 
 export enum CashSessionStatus {

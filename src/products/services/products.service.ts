@@ -2,8 +2,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { ProductStatus, ProductType } from '../../utils/enums';
+import { FetchCatalogArgs } from '../dto/fetch-catalog.args';
 import { FetchPosCatalogArgs } from '../dto/fetch-pos-catalog.args';
 import { FetchProductsArgs } from '../dto/fetch-products.args';
+import { CatalogProductsPaginated, VariantStockRow } from '../models/catalog';
 import { PosCatalogPaginated } from '../models/pos-catalog';
 import { Brand } from '../entities/brand.entity';
 import { Category } from '../entities/category.entity';
@@ -219,16 +222,190 @@ export class ProductsService {
    * El alcance entra en el `where`, no en una comprobación posterior: así un
    * producto de otra tienda devuelve "no encontrado" en lugar de revelar que
    * existe pero no es accesible.
+   *
+   * Las variantes vienen con su unidad y sus códigos porque la pantalla de
+   * detalle los pinta siempre: pedirlos aparte serían dos viajes más por cada
+   * variante para dibujar la misma tabla.
    */
   async findOne(scope: TenantScope, uuid: string): Promise<Product> {
     const product = await this.productRepo.findOne({
       where: { uuid, storeId: In(scope.effectiveStoreIds) },
-      relations: { category: true, brand: true, variants: true },
+      relations: {
+        category: true,
+        brand: true,
+        variants: { unit: true, barcodes: true },
+      },
+      order: { variants: { isDefault: 'DESC', id: 'ASC' } },
     });
     if (!product) {
       throw new NotFoundException(`Producto ${uuid} no encontrado`);
     }
     return product;
+  }
+
+  /**
+   * La tabla del catálogo.
+   *
+   * Una sola consulta con las agregaciones ya hechas —cuántas variantes, entre
+   * qué precios, cuánto queda— en vez del producto con sus relaciones más una
+   * consulta de saldo por fila. Con doscientos productos la diferencia es entre
+   * un viaje y cuatrocientos.
+   *
+   * La búsqueda entra también por SKU y por código de barras: en el mostrador
+   * se busca tecleando lo que se tiene a mano, y lo que se tiene a mano suele
+   * ser la etiqueta.
+   */
+  async findCatalogProducts(
+    scope: TenantScope,
+    args: FetchCatalogArgs,
+  ): Promise<CatalogProductsPaginated> {
+    const { page, take, search, categoryUuid, status, branchUuid, lowStock } =
+      args;
+    const skip = (page - 1) * take;
+
+    // El filtro se comparte entre la página y el conteo, así que solo puede
+    // usar parámetros que las dos consultas referencian. La sucursal queda
+    // fuera: entra en el `LEFT JOIN` del saldo, que solo tiene la página.
+    const where = `
+        p.store_id = ANY($1::bigint[])
+    AND p.deleted_at IS NULL
+    AND ($2::uuid IS NULL OR c.uuid = $2::uuid)
+    AND ($3::text IS NULL OR p.status = $3::product_status)
+    AND (
+      $4::text IS NULL
+      OR p.name ILIKE '%' || $4 || '%'
+      OR EXISTS (
+        SELECT 1 FROM product_variants v
+         WHERE v.product_id = p.id AND v.deleted_at IS NULL
+           AND (v.sku ILIKE '%' || $4 || '%'
+                OR EXISTS (SELECT 1 FROM product_barcodes b
+                            WHERE b.product_variant_id = v.id AND b.barcode = $4))
+      )
+    )`;
+
+    const whereParams = [
+      scope.effectiveStoreIds,
+      categoryUuid ?? null,
+      status ?? null,
+      search?.trim() || null,
+    ];
+
+    const rows: Array<Record<string, string | null>> =
+      await this.productRepo.query(
+        `
+      SELECT p.uuid::text        AS uuid,
+             p.name              AS name,
+             p.status::text      AS status,
+             p.product_type::text AS product_type,
+             p.created_at        AS created_at,
+             c.uuid::text        AS category_uuid,
+             c.name              AS category_name,
+             br.name             AS brand_name,
+             count(v.id)                                   AS variant_count,
+             CASE WHEN count(v.id) = 1 THEN min(v.sku) END AS sku,
+             coalesce(min(v.base_price), 0)                AS min_price,
+             coalesce(max(v.base_price), 0)                AS max_price,
+             coalesce(sum(bal.quantity), 0)                AS stock,
+             (SELECT count(*) FROM product_barcodes pb
+                JOIN product_variants pv2 ON pv2.id = pb.product_variant_id
+               WHERE pv2.product_id = p.id)                AS barcode_count
+        FROM products p
+        LEFT JOIN categories c ON c.id = p.category_id
+        LEFT JOIN brands br    ON br.id = p.brand_id
+        LEFT JOIN product_variants v
+               ON v.product_id = p.id AND v.deleted_at IS NULL
+        LEFT JOIN inventory_balances bal
+               ON bal.product_variant_id = v.id
+              AND ($5::uuid IS NULL OR bal.store_branch_id = (
+                    SELECT id FROM store_branches WHERE uuid = $5::uuid
+                  ))
+       WHERE ${where}
+       GROUP BY p.id, c.uuid, c.name, br.name
+       ${lowStock ? 'HAVING coalesce(sum(bal.quantity), 0) <= 5' : ''}
+       ORDER BY p.name
+       LIMIT $6 OFFSET $7
+      `,
+        [...whereParams, branchUuid ?? null, take, skip],
+      );
+
+    // El conteo va sobre productos, no sobre el agrupado: `count(*)` después de
+    // un `GROUP BY` devuelve una fila por grupo, no el número de grupos.
+    const [count]: Array<{ total: string }> = await this.productRepo.query(
+      `
+      SELECT count(*) AS total
+        FROM products p
+        LEFT JOIN categories c ON c.id = p.category_id
+       WHERE ${where}
+      `,
+      whereParams,
+    );
+
+    const total = Number(count.total);
+    const lastPage = Math.ceil(total / take) || 1;
+
+    return {
+      data: rows.map((row) => ({
+        uuid: row.uuid as string,
+        name: row.name as string,
+        status: row.status as ProductStatus,
+        productType: row.product_type as ProductType,
+        createdAt: new Date(row.created_at as string),
+        categoryUuid: row.category_uuid,
+        categoryName: row.category_name,
+        brandName: row.brand_name,
+        variantCount: Number(row.variant_count),
+        sku: row.sku,
+        minPrice: Number(row.min_price),
+        maxPrice: Number(row.max_price),
+        stock: Number(row.stock),
+        barcodeCount: Number(row.barcode_count),
+      })),
+      total,
+      currentPage: page,
+      prevPage: page - 1 < 1 ? null : page - 1,
+      nextPage: page + 1 > lastPage ? null : page + 1,
+      lastPage,
+    };
+  }
+
+  /**
+   * La existencia de cada variante de un producto, por sucursal.
+   *
+   * Por sucursal y no sumada porque es la pregunta real: no "cuántos hay" sino
+   * "cuántos hay **dónde**". Con dos sucursales, un total de doce no dice si se
+   * puede vender en la que atiende al cliente.
+   */
+  async findVariantStock(
+    scope: TenantScope,
+    productUuid: string,
+  ): Promise<VariantStockRow[]> {
+    const rows: Array<Record<string, string>> = await this.productRepo.query(
+      `
+      SELECT v.uuid::text  AS variant_uuid,
+             b.uuid::text  AS branch_uuid,
+             b.name        AS branch_name,
+             coalesce(bal.quantity, 0)          AS quantity,
+             coalesce(bal.reserved_quantity, 0) AS reserved_quantity
+        FROM product_variants v
+        JOIN products p        ON p.id = v.product_id
+        JOIN store_branches b  ON b.store_id = p.store_id AND b.deleted_at IS NULL
+        LEFT JOIN inventory_balances bal
+               ON bal.product_variant_id = v.id AND bal.store_branch_id = b.id
+       WHERE p.uuid = $1::uuid
+         AND p.store_id = ANY($2::bigint[])
+         AND v.deleted_at IS NULL
+       ORDER BY b.name, v.sku
+      `,
+      [productUuid, scope.effectiveStoreIds],
+    );
+
+    return rows.map((row) => ({
+      variantUuid: row.variant_uuid,
+      branchUuid: row.branch_uuid,
+      branchName: row.branch_name,
+      quantity: Number(row.quantity),
+      reservedQuantity: Number(row.reserved_quantity),
+    }));
   }
 
   /** Listado simple de categorías del alcance. */

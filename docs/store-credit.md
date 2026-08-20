@@ -2,16 +2,18 @@
 
 Venta a crédito informal: el negocio entrega la mercadería y el cliente paga después, en abonos o de una vez. Es la práctica habitual en pulperías, distribuidoras y tiendas de barrio, y suele llevarse en un cuaderno.
 
-> **Estado: el cargo desde la venta, implementado.** `CustomerCreditService`
-> (`src/customers/services/customer-credit.service.ts`) abre la cuenta si es el
-> primer fiado, la bloquea con `FOR UPDATE`, carga el `CHARGE` y actualiza el
-> saldo — todo dentro de la transacción de la venta. Anular la venta escribe un
-> `REVERSAL`, no borra el cargo: el estado de cuenta tiene que enseñar que se
-> fió y que se quitó, no un hueco.
+> **Estado: completo salvo el enganche con la venta.** `CustomerCreditService`
+> abre la cuenta si es el primer fiado, la bloquea con `FOR UPDATE`, escribe el
+> `CHARGE`, el `PAYMENT`, el `ADJUSTMENT` y el `REVERSAL`, y actualiza el saldo
+> — siempre dentro de la transacción de quien lo llama.
 >
-> **Falta el abono.** Registrar un `PAYMENT` con su entrada a caja, la lista de
-> deudores y el estado de cuenta siguen por escribir. El reporte de fiado ya los
-> lee (`storeCreditReport`).
+> `CreditPaymentsService` pone el abono en la caja abierta, `CustomerViewsService`
+> arma el directorio, la ficha, el estado de cuenta y la cartera por cobrar, y
+> `CustomersWriteService` maneja la ficha y las condiciones de fiado. Las
+> pantallas son `/clientes`, `/clientes/[uuid]` y `/fiado`.
+>
+> **El `CHARGE` desde la venta sigue esperando al módulo de ventas.** Todo lo
+> demás —abonar, consultar, ajustar, cobrar— funciona desde el primer día.
 
 ## 1. El principio: el deudor es un cliente
 
@@ -54,7 +56,9 @@ Consecuencia buscada: **puede abonar en cualquier sucursal**, no solo donde fió
 | `sale_status.CREDIT` · `payment_method_type.CREDIT` | Marcan la venta fiada |
 | `attachments` | Polimórfico: la foto del deudor y la de su cédula |
 
-### Lo que hay que añadir
+### Lo que se añadió
+
+La migración `1755500000000-StoreCredit` puso las tres piezas que faltaban, y no hizo falta nada más:
 
 **`customer_credit_transactions.store_branch_id`** — dónde ocurrió el movimiento. Es la pieza que permite que una sucursal consulte lo que se fió en otra.
 
@@ -62,7 +66,15 @@ Consecuencia buscada: **puede abonar en cualquier sucursal**, no solo donde fió
 
 **`store_settings.default_credit_limit`** — límite que se propone al abrir una cuenta nueva, para agilizar el alta. El dueño lo cambia por cliente cuando quiera.
 
-Nada más. El resto del fiado ya estaba modelado.
+### Cómo se sabe qué fiado sigue vivo
+
+No hay tabla de aplicaciones, y es a propósito: en el fiado de barrio se abona a la cuenta, no a un fiado concreto. La antigüedad sale de leer el saldo con **FIFO** —lo primero que se fió es lo primero que se salda—, que es como se lleva el cuaderno:
+
+```
+queda_de_este_fiado = clamp(saldo − suma de los fiados posteriores, 0, su importe)
+```
+
+De ahí salen las tres cifras que la cobranza necesita: cuánto está vencido, cuántos fiados siguen abiertos y desde cuándo se debe. Un abono que cubre el fiado más viejo lo saca de la lista de vencidos sin que nadie tenga que decir a cuál se aplicaba.
 
 ## 4. Configuración
 
@@ -95,7 +107,9 @@ Por cliente, `customers.credit_enabled` decide si a esa persona se le fía, y `c
 
 **Fiar** — la venta se marca como crédito y genera un `CHARGE` en la cuenta, con la sucursal y la fecha esperada de pago. El saldo sube.
 
-**Abonar** — se registra un `PAYMENT` en cualquier sucursal. El saldo baja y entra efectivo a la caja de esa sucursal.
+**Abonar** — se registra un `PAYMENT` en cualquier sucursal. El saldo baja y, si es en efectivo, entra a la caja abierta como `CREDIT_PAYMENT`. **No se puede abonar de más**: esta cuenta no lleva saldo a favor, porque un saldo negativo se leería como crédito disponible y acabaría fiándose contra dinero que no existe.
+
+**Corregir** — un `ADJUSTMENT` con su motivo obligatorio. Es lo que en el cuaderno se hace tachando: "le perdoné los cincuenta", "me equivoqué al anotar". Lo firma el dueño.
 
 **Consultar antes de fiar** — se busca al cliente por cédula o nombre y se ve su saldo, su disponible y en qué sucursales debe. Esta es la consulta que evita el caso de María.
 
@@ -103,7 +117,7 @@ Por cliente, `customers.credit_enabled` decide si a esa persona se le fía, y `c
 
 ## 7. Dependencia con ventas
 
-El `CHARGE` lo genera la venta al fiado, y **las mutaciones de venta todavía no existen**. Se puede construir todo lo demás —cuentas, límites, abonos, consultas, estado de cuenta— y dejar el enganche con la venta para cuando llegue el módulo de ventas. Registrar abonos y consultar saldos funciona desde el primer día.
+El `CHARGE` lo genera la venta al fiado. Todo lo demás —cuentas, límites, abonos, ajustes, consultas, estado de cuenta y cobranza— está construido y funciona sin ella.
 
 ## 8. Lo que queda fuera
 

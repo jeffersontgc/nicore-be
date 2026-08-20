@@ -124,6 +124,107 @@ export class CustomerCreditService {
   }
 
   /**
+   * Abona: baja la deuda cuando el cliente paga.
+   *
+   * Solo escribe el movimiento y el saldo. Dónde entra el dinero —la caja, el
+   * banco— no es asunto suyo: lo resuelve quien la llama, que es el único que
+   * sabe con qué se pagó. Ver `CreditPaymentsService`.
+   */
+  async settle(
+    manager: EntityManager,
+    input: {
+      account: CreditAccount;
+      storeBranchId: number;
+      amount: number;
+      userId: number;
+      reference?: string;
+      notes?: string;
+    },
+  ): Promise<{ id: number; uuid: string; balanceAfter: number }> {
+    if (input.amount <= 0) {
+      throw new BadRequestException('El abono tiene que ser mayor que cero.');
+    }
+    if (input.amount > input.account.currentBalance) {
+      // Cobrar de más no es un abono, es un anticipo, y esta cuenta no lleva
+      // saldo a favor: un saldo negativo se leería como crédito disponible y
+      // acabaría fiándose contra dinero que no existe.
+      throw new BadRequestException(
+        `El abono se pasa de lo que se debe. El saldo es ${this.formatCordobas(input.account.currentBalance)}.`,
+      );
+    }
+
+    const balanceAfter = Number(
+      (input.account.currentBalance - input.amount).toFixed(2),
+    );
+
+    const transaction = await manager.save(
+      manager.create(CustomerCreditTransaction, {
+        uuid: uuidv4(),
+        creditAccountId: input.account.id,
+        storeBranchId: input.storeBranchId,
+        transactionType: CreditTransactionType.PAYMENT,
+        // El monto se guarda positivo y el tipo marca la dirección: una tabla
+        // con importes de los dos signos obliga a interpretar cada fila.
+        amount: input.amount,
+        balanceAfter,
+        reference: input.reference,
+        notes: input.notes,
+        createdBy: input.userId,
+      }),
+    );
+
+    await this.writeBalance(manager, input.account.id, balanceAfter);
+    return { id: transaction.id, uuid: transaction.uuid, balanceAfter };
+  }
+
+  /**
+   * Ajusta el saldo a mano.
+   *
+   * Es lo que en el cuaderno se hace tachando: "le perdoné los 50", "me
+   * equivoqué al anotar". Va con su propio tipo y con el motivo obligatorio,
+   * porque un saldo que se mueve sin que nadie haya pagado ni comprado es
+   * exactamente lo que hay que poder explicar seis meses después.
+   */
+  async adjust(
+    manager: EntityManager,
+    input: {
+      account: CreditAccount;
+      /** Positivo sube la deuda; negativo la baja. */
+      amount: number;
+      reason: string;
+      userId: number;
+    },
+  ): Promise<number> {
+    if (input.amount === 0) {
+      throw new BadRequestException('Un ajuste de cero no cambia nada.');
+    }
+
+    const balanceAfter = Number(
+      (input.account.currentBalance + input.amount).toFixed(2),
+    );
+    if (balanceAfter < 0) {
+      throw new BadRequestException(
+        `El ajuste deja el saldo en negativo. Lo que se debe son ${this.formatCordobas(input.account.currentBalance)}.`,
+      );
+    }
+
+    const transaction = await manager.save(
+      manager.create(CustomerCreditTransaction, {
+        uuid: uuidv4(),
+        creditAccountId: input.account.id,
+        transactionType: CreditTransactionType.ADJUSTMENT,
+        amount: Math.abs(input.amount),
+        balanceAfter,
+        notes: input.reason,
+        createdBy: input.userId,
+      }),
+    );
+
+    await this.writeBalance(manager, input.account.id, balanceAfter);
+    return transaction.id;
+  }
+
+  /**
    * Revierte el cargo de una venta anulada.
    *
    * Se registra como `REVERSAL` en vez de borrar el `CHARGE`: el estado de
@@ -161,6 +262,19 @@ export class CustomerCreditService {
           SET current_balance = $2, updated_at = CURRENT_TIMESTAMP
         WHERE id = $1`,
       [input.account.id, balanceAfter],
+    );
+  }
+
+  private async writeBalance(
+    manager: EntityManager,
+    accountId: number,
+    balance: number,
+  ): Promise<void> {
+    await manager.query(
+      `UPDATE customer_credit_accounts
+          SET current_balance = $2::numeric, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1`,
+      [accountId, balance],
     );
   }
 

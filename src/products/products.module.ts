@@ -12,16 +12,30 @@ import { ProductVariant } from './entities/product-variant.entity';
 import { ProductVariantTax } from './entities/product-variant-tax.entity';
 import { Tax } from './entities/tax.entity';
 import { Unit } from './entities/unit.entity';
+import { InventoryModule } from '../inventory/inventory.module';
+import { CatalogWriteResolver } from './resolvers/catalog-write.resolver';
 import { ProductsResolver } from './resolvers/products.resolver';
+import { CatalogSetupService } from './services/catalog-setup.service';
 import { ProductsService } from './services/products.service';
+import { ProductsWriteService } from './services/products-write.service';
 
 /**
  * Módulo del catálogo de productos: categorías, marcas, unidades,
  * productos, variantes, listas de precios, impuestos e historiales
  * de precio y costo.
+ *
+ * La lectura y la escritura van en servicios distintos —`ProductsService` y
+ * `ProductsWriteService`— porque hacen lo contrario, y las listas de apoyo en
+ * un tercero: mezclarlos produce el servicio de mil líneas donde una consulta
+ * de listado convive con la transacción que mueve inventario.
+ *
+ * `InventoryModule` entra porque el alta de un producto puede traer existencia
+ * inicial, y esa mercadería tiene que asentarse por el libro de inventario y no
+ * escribiendo el saldo a mano.
  */
 @Module({
   imports: [
+    InventoryModule,
     TypeOrmModule.forFeature([
       Category,
       Brand,
@@ -37,7 +51,13 @@ import { ProductsService } from './services/products.service';
       ProductCostHistory,
     ]),
   ],
-  providers: [ProductsService, ProductsResolver],
+  providers: [
+    ProductsService,
+    ProductsWriteService,
+    CatalogSetupService,
+    ProductsResolver,
+    CatalogWriteResolver,
+  ],
   exports: [TypeOrmModule, ProductsService],
 })
 export class ProductsModule {}

@@ -4,6 +4,7 @@ import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
 import { TenantGuard } from '../../common/tenant/tenant.guard';
 import { Tenant } from '../../common/tenant/tenant.decorator';
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { FetchCatalogArgs } from '../dto/fetch-catalog.args';
 import { FetchPosCatalogArgs } from '../dto/fetch-pos-catalog.args';
 import { FetchProductsArgs } from '../dto/fetch-products.args';
 import { Brand } from '../entities/brand.entity';
@@ -13,6 +14,7 @@ import { ProductVariant } from '../entities/product-variant.entity';
 import { Product } from '../entities/product.entity';
 import { Tax } from '../entities/tax.entity';
 import { Unit } from '../entities/unit.entity';
+import { CatalogProductsPaginated, VariantStockRow } from '../models/catalog';
 import { PosCatalogPaginated } from '../models/pos-catalog';
 import { ProductsPaginated } from '../models/products';
 import { ProductsService } from '../services/products.service';
@@ -76,33 +78,85 @@ export class ProductsResolver {
     return this.productsService.findVariantByBarcode(scope, barcode);
   }
 
-  /** Listado de categorías. */
+  /**
+   * Listado de categorías.
+   *
+   * `storeUuid` es opcional pero es lo que lee `TenantGuard` para acotar el
+   * alcance a una tienda concreta. Sin él la consulta devuelve las de todas las
+   * tiendas de la membresía, que en una cuenta con dos negocios mezcla dos
+   * catálogos en el mismo desplegable.
+   */
   @Query(() => [Category], { name: 'categories' })
-  categories(@Tenant() scope: TenantScope): Promise<Category[]> {
+  categories(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String, nullable: true })
+    _storeUuid?: string,
+  ): Promise<Category[]> {
     return this.productsService.findAllCategories(scope);
   }
 
   /** Listado de marcas. */
   @Query(() => [Brand], { name: 'brands' })
-  brands(@Tenant() scope: TenantScope): Promise<Brand[]> {
+  brands(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String, nullable: true })
+    _storeUuid?: string,
+  ): Promise<Brand[]> {
     return this.productsService.findAllBrands(scope);
   }
 
   /** Listado de unidades de medida. */
   @Query(() => [Unit], { name: 'units' })
-  units(@Tenant() scope: TenantScope): Promise<Unit[]> {
+  units(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String, nullable: true })
+    _storeUuid?: string,
+  ): Promise<Unit[]> {
     return this.productsService.findAllUnits(scope);
   }
 
   /** Listado de impuestos. */
   @Query(() => [Tax], { name: 'taxes' })
-  taxes(@Tenant() scope: TenantScope): Promise<Tax[]> {
+  taxes(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String, nullable: true })
+    _storeUuid?: string,
+  ): Promise<Tax[]> {
     return this.productsService.findAllTaxes(scope);
   }
 
   /** Listado de listas de precios. */
   @Query(() => [PriceList], { name: 'priceLists' })
-  priceLists(@Tenant() scope: TenantScope): Promise<PriceList[]> {
+  priceLists(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String, nullable: true })
+    _storeUuid?: string,
+  ): Promise<PriceList[]> {
     return this.productsService.findAllPriceLists(scope);
+  }
+
+  /**
+   * La tabla del catálogo: producto, variantes, rango de precio y existencia.
+   *
+   * Aparte de `products` porque responde otra pregunta. Aquella devuelve la
+   * entidad con sus relaciones; esta devuelve **una fila lista para pintar**,
+   * con las agregaciones resueltas en la base.
+   */
+  @Query(() => CatalogProductsPaginated, { name: 'catalogProducts' })
+  catalogProducts(
+    @Tenant() scope: TenantScope,
+    @Args() args: FetchCatalogArgs,
+  ): Promise<CatalogProductsPaginated> {
+    return this.productsService.findCatalogProducts(scope, args);
+  }
+
+  /** Existencia de cada variante del producto, sucursal por sucursal. */
+  @Query(() => [VariantStockRow], { name: 'variantStock' })
+  variantStock(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) _storeUuid: string,
+    @Args('productUuid', { type: () => String }) productUuid: string,
+  ): Promise<VariantStockRow[]> {
+    return this.productsService.findVariantStock(scope, productUuid);
   }
 }

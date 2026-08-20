@@ -91,6 +91,175 @@ query    { mySuspension: SuspensionDetail }   # única query que responde una se
 
 `products` expone además `variantByBarcode(barcode)`, que resuelve el escaneo. Ver [barcodes.md](./barcodes.md).
 
+### Catálogo
+
+Lectura con `GqlAuthGuard` + `TenantGuard`; **escritura con `StoreOwnerGuard` encima**: el vendedor consulta precios, no los cambia.
+
+| Operación | Qué hace |
+|---|---|
+| `catalogProducts(storeUuid, branchUuid, search, categoryUuid, status, lowStock)` | La tabla del catálogo. Una consulta con las agregaciones hechas: variantes, rango de precio, existencia y códigos |
+| `variantStock(storeUuid, productUuid)` | Existencia de cada variante, sucursal por sucursal |
+| `createProduct` | Producto + variantes + códigos + impuestos + existencia inicial, en **una transacción**. Exige al menos una variante |
+| `updateProduct` | Nombre, categoría, marca y estado. Archivarlo archiva sus variantes |
+| `createProductVariant` / `updateProductVariant` | Precio, costo, SKU y unidad. Cambiar precio o costo deja histórico |
+| `addProductBarcode` / `removeProductBarcode` / `setPrimaryBarcode` | Los códigos de una variante. Uno solo puede ser el principal |
+| `createCategory` / `updateCategory` / `createUnit` / `createBrand` / `createTax` | Las listas de las que cuelga un producto |
+
+Dos cosas que no son evidentes:
+
+- **El SKU lo puede generar el servidor** a partir del nombre si no llega en la entrada, con sufijo numérico para no chocar. La pantalla del alta manda igual el que enseña: un SKU va impreso en la etiqueta, y que se guarde uno distinto del que se leyó es la clase de sorpresa que hace desconfiar del sistema.
+- **La cadena vacía en `categoryUuid` significa "quitarla"**, y es distinto de no mandar el campo, que significa "dejala como está". Sin esa diferencia no hay forma de desclasificar un producto.
+
+### Clientes y fiado
+
+Lectura con `GqlAuthGuard` + `TenantGuard`. **Casi toda la escritura la hace cualquiera de la tienda**, y en particular **recibir un abono**: quien está en la caja cuando el cliente llega a pagar es quien tiene que poder registrarlo, y hacerlo esperar al dueño acaba con la plata en la gaveta y la anotación en un papel.
+
+**Tres mutaciones llevan `StoreOwnerGuard`**, y las tres mueven dinero sin que nadie pague: `setCustomerCreditTerms` (a quién se le fía y hasta cuánto), `adjustCustomerCredit` (perdonar deuda) y `updateCustomer` (que puede bloquear al cliente en todo el punto de venta).
+
+| Operación | Qué hace |
+|---|---|
+| `customerDirectory(... status, type, creditOnly, withDebtOnly)` | El directorio, **con los que deben arriba**. Devuelve `totalOwed` y `totalOverdue` de **todo el filtro** |
+| `customerProfile(uuid)` | La ficha: saldo, disponible, vencido, `averageDaysToPay`, historial de compras y si la tienda permite fiar |
+| `customerStatement(... from, to, openChargesOnly)` | El estado de cuenta con `openingBalance`, `signedAmount` y los días de atraso de cada fiado |
+| `customerSales(... creditOnly)` | Sus compras, con lo que quedó fiado en cada una |
+| `creditDebtors(... overdueOnly, branchUuid, minimumAgeDays)` | La cartera por cobrar, con `aging` en cinco tramos y lo cobrado en 30 días |
+| `createCustomer` | Alta rápida: solo exige el nombre. Abre cuenta si se le va a fiar |
+| `updateCustomer` | Cambios de ficha y estado |
+| `setCustomerCreditTerms` | Si se le fía y hasta cuánto. Apagarlo **no borra la cuenta** |
+| `registerCreditPayment` | El abono. En efectivo entra a la caja abierta |
+| `adjustCustomerCredit` | Perdonar o corregir deuda. Exige motivo |
+| `setCreditDueDate` | Cuándo se espera el pago de un fiado concreto, por fecha o por días |
+
+Cuatro cosas que no son evidentes:
+
+- **Sin forma de pago, el abono se asume en efectivo.** Es lo que pasa nueve de cada diez veces; tratarlo como "otro medio" dejaría el dinero fuera de la caja justo en el caso más común.
+- **No se puede abonar de más.** Esta cuenta no lleva saldo a favor: un saldo negativo se leería como crédito disponible y acabaría fiándose contra dinero que no existe.
+- **Se puede abonar en cualquier sucursal.** La cuenta es de la tienda; la sucursal solo dice dónde entró el dinero.
+- **`customerProfile` y `customerAddresses` declaran `storeUuid` aunque no lo usen.** Lo lee `TenantGuard` de los argumentos, y un argumento que el esquema no conoce se rechaza con un 400 antes de llegar al guard.
+
+### Compras
+
+Lectura con `GqlAuthGuard` + `TenantGuard`. **Escritura con `StoreOwnerGuard`, salvo pedir y recibir**: armar la lista de lo que falta es trabajo del mostrador y el pedido no compromete plata; recibir lo hace quien está en la bodega cuando llega la camioneta, y esperar al dueño deja la entrada sin registrar toda la tarde.
+
+| Operación | Qué hace |
+|---|---|
+| `purchasePayables(storeUuid)` | Lo que hay que pagar, **agrupado por proveedor**: al proveedor se le paga de una, no papel por papel |
+| `purchaseOrdersView(... pendingOnly)` | Pedidos con lo pedido y lo recibido |
+| `purchaseReceipts(... uninvoicedOnly)` | Entradas de mercadería. `uninvoicedOnly` es lo que hay que reclamarle al proveedor |
+| `purchaseInvoices(... unpaidOnly, overdueOnly)` | Facturas con su vencimiento y `daysOverdue`. Devuelve también `pendingTotal` y `overdueTotal` de **todo el filtro** |
+| `purchaseReturns` | Devoluciones al proveedor |
+| `createPurchaseOrder` / `sendPurchaseOrder` / `confirmPurchaseOrder` / `closePurchaseOrder` / `cancelPurchaseOrder` | El ciclo del pedido |
+| `receivePurchase` | Entra la mercadería, recalcula el costo promedio y avanza el pedido, en **una transacción** |
+| `createPurchaseInvoice` | Crea la deuda. Admite pago inicial; en efectivo sale de la caja abierta |
+| `payPurchaseInvoice` | Abono total o parcial |
+| `cancelPurchaseInvoice` | Solo sin pagos aplicados. Revierte el cargo, no la mercadería |
+| `createPurchaseReturn` | Saca del inventario y baja la deuda |
+
+Tres cosas que no son evidentes:
+
+- **`daysOverdue` lo calcula el servidor**, no la pantalla: con el reloj del cliente mal puesto, una factura vencida se vería al día.
+- **Sin `dueDate` explícito se calcula con el plazo del proveedor.** Es lo que ordena la lista de lo que hay que pagar esta semana; dejarlo vacío la deja sin orden.
+- **El impuesto de la factura se manda tal como viene en el papel**, no se calcula. El proveedor redondea a su manera, y una factura que no cuadra al centavo con la suya es una discusión cada mes.
+
+### Entregas
+
+Lectura con `GqlAuthGuard` + `TenantGuard`. **Todo el recorrido lo maneja cualquiera de la tienda**: preparar, marcar la salida, entregar y cobrar contra entrega es el trabajo del día, y quien está en el mostrador o en la moto es quien tiene que poder registrarlo.
+
+**`cancelDelivery` lleva `StoreOwnerGuard`** y va por su propia mutación aunque por dentro sea el mismo recorrido: es la única acción que tira una entrega a la basura sin que la mercadería llegue a ninguna parte. Metida dentro de `advanceDelivery` habría que comprobar el rol a mano mirando el estado pedido, y esa es la clase de comprobación que un día se olvida.
+
+| Operación | Qué hace |
+|---|---|
+| `deliveriesBoard(...)` | La pizarra. Devuelve `openCount`, `overdueCount`, `unassignedCount` y `pendingToCollect` de **todo el filtro** |
+| `deliveryDetail(uuid)` | Artículos, línea de tiempo con el tiempo de cada paso, y **`nextStatuses`** |
+| `deliverySummary(...)` | Cómo va el reparto: atrasadas, entregadas hoy, tiempo medio, `failureRate`, `onTimeRate` y una fila por repartidor |
+| `deliveryCouriers` / `deliveryCities` | Los catálogos de los filtros. El primero dice cuántas lleva cada uno |
+| `createDelivery` | Desde una venta o sin ella. Con venta despacha lo que quede pendiente |
+| `updateDelivery` | Corrige destino, fecha y notas. Se puede **incluso en ruta**: una llamada que redirige al repartidor es lo normal |
+| `advanceDelivery` | Mueve el estado. El paso legal lo decide el servidor a partir del actual y del tipo |
+| `assignDeliveryCourier` / `rescheduleDelivery` | Quién y cuándo. Las dos dejan fila en el historial |
+| `collectDelivery` | El repartidor volvió con la plata. Registra el abono y marca la entrega |
+
+**Los filtros de la pizarra son dieciséis**, y son muchos a propósito: la misma tabla contesta "qué despacho ahora", "qué lleva Pedro", "qué quedó atrasado", "qué falta cobrar" y "qué se entregó en agosto en Managua". Cinco ejes —estado, tipo, cobro, quién y cuándo— más seis atajos y cuatro órdenes.
+
+Cuatro cosas que no son evidentes:
+
+- **`statuses` es una lista, no un valor.** El trabajo del día son tres estados juntos —por preparar, listo y en ruta— y con un desplegable de uno habría que mirar la pantalla tres veces.
+- **`dateField` elige sobre qué fecha filtra el rango.** "Lo prometido para esta semana" es `SCHEDULED`, "lo que salió esta semana" es `DELIVERED` y "lo que se pidió" es `CREATED`. Un solo campo de fecha obligaría a elegir una y perder las otras.
+- **`minutesLate` lo calcula el servidor**, no la pantalla: con el reloj del cliente mal puesto, una entrega atrasada se vería a tiempo, y ese es el error que nadie detecta.
+- **`nextStatuses` viaja con la ficha.** Con la regla duplicada en el navegador, un día la pantalla ofrece un botón que el servidor rechaza.
+
+### Gastos
+
+Lectura con `GqlAuthGuard` + `TenantGuard`. **Apuntar el gasto lo hace cualquiera de la tienda**: el recibo llega al mostrador y quien lo recibe lo tiene delante; hacerlo esperar al dueno termina con el papel en un cajon.
+
+**Aprobar, pagar, cancelar y las categorias llevan `StoreOwnerGuard`.** Las tres primeras mueven plata o la autorizan; las categorias son el eje del reporte del mes, y que cada uno invente la suya lo convierte en una lista de sinonimos.
+
+| Operacion | Que hace |
+|---|---|
+| `expensesView(...)` | La lista, con doce filtros. Devuelve `filteredTotal`, `filteredPaid`, `filteredOutstanding` y `filteredOverdue` de **todo el filtro** |
+| `expenseDetail(uuid)` | Lineas, pagos -marcando cuales salieron de la gaveta- y **`allowedActions`** |
+| `expenseSummary(... groupBy)` | En que se va la plata. Cinco agrupaciones y **el mismo rango del periodo anterior** para comparar |
+| `expenseCategoriesView(... includeInactive)` | Las categorias con lo que se lleva cada una |
+| `createExpense` | Apunta el gasto. Admite pago en el mismo acto, que lo aprueba de una |
+| `updateExpense` | Solo en borrador. Las lineas se reemplazan enteras |
+| `approveExpense` | El visto bueno. Desde aqui el gasto ya cuenta |
+| `payExpense` | Entero o en parte. En efectivo sale de la caja abierta |
+| `cancelExpense` | Solo sin pagos, y con motivo |
+| `saveExpenseCategory` | Crea o corrige. Se apagan, no se borran |
+
+Cuatro cosas que no son evidentes:
+
+- **`dateField` elige sobre que fecha filtra el rango.** El recibo del alquiler de agosto puede apuntarse en septiembre y vencer en octubre, y cada pregunta quiere una de las tres.
+- **`minimumAmount` es el filtro con el que se busca a donde se va la plata**: veinte gastos de cien no son el problema, uno de cinco mil si.
+- **`daysOverdue` lo calcula el servidor.** Con el reloj del cliente mal puesto, un gasto vencido se veria al dia.
+- **`allowedActions` viaja con la ficha.** Con la regla duplicada en el navegador, un dia ofrece "cancelar" en un gasto que ya tiene plata entregada.
+
+### Inventario
+
+Lectura con `GqlAuthGuard` + `TenantGuard`: un vendedor necesita mirar si queda mercadería tanto como el dueño. **Escritura con `StoreOwnerGuard`**, salvo `receiveStockTransfer`.
+
+| Operación | Qué hace |
+|---|---|
+| `inventoryStock(storeUuid, branchUuid, search, categoryUuid, lowStock, outOfStock)` | Existencias por variante y sucursal, con su valor. Devuelve también `totalValue` de **todo el filtro**, no de la página |
+| `inventoryLedger(storeUuid, branchUuid, variantUuid, movementType, search, from, to)` | El libro, con el número del documento que originó cada asiento |
+| `inventoryAdjustments` / `adjustmentLines` | Los conteos y sus líneas, con lo que decía el sistema y lo contado |
+| `stockTransfers` / `transferLines` | Los traslados y sus líneas: pedido, enviado y recibido |
+| `createInventoryAdjustment` | Registra el conteo y asienta la diferencia, en **una transacción** |
+| `createStockTransfer` | Arma el traslado en borrador. No mueve nada |
+| `shipStockTransfer` | Saca la mercadería del origen |
+| `receiveStockTransfer` | Mete en el destino lo que llegó. Admite menos de lo enviado |
+| `cancelStockTransfer` | En borrador no deshace nada; en tránsito devuelve al origen |
+| `setStockLevels` | Mínimo y cantidad a pedir, **por sucursal** |
+
+Tres cosas que no son evidentes:
+
+- **El ajuste recibe lo contado, no la diferencia.** El servidor resta contra el saldo que bloquea. Ver [modules.md](./modules.md).
+- **`lowStock` compara contra el mínimo de la variante si está fijado, y contra cinco si no.** Exigir el mínimo antes de que el filtro sirva lo dejaría apagado hasta configurar quinientas variantes.
+- **`ADJUSTMENT` y `TRANSFER` son valores del enum `document_type`.** Se añadieron en la migración `1756200000000-InventoryDocuments` para poder numerar con `document_sequences`, que ya tenía resuelta la condición de carrera.
+
+### Proveedores
+
+Lectura con `GqlAuthGuard` + `TenantGuard`. **La agenda la escribe cualquiera de la tienda**: registrar al señor que trajo los huevos, apuntar el teléfono del vendedor o anotar a qué precio deja el quintal es trabajo del mostrador, y hacerlo esperar al dueño termina con el dato en un cuaderno. **`updateSupplier` sí lleva `StoreOwnerGuard`**, porque los dos campos que pesan —el límite de crédito y el estado— viven ahí; el resto de la ficha viaja con ellos por no partirla en dos formularios que la tienda tendría que aprender a distinguir.
+
+| Operación | Qué hace |
+|---|---|
+| `supplierDirectory(... status, type, withDebtOnly, overdueOnly)` | El directorio, **ordenado por lo vencido**. Devuelve `totalOwed` y `totalOverdue` de **todo el filtro**, no de la página |
+| `supplierProfile(uuid)` | La ficha: deuda, disponible, historial, `averageDaysToPay`, pedidos pendientes y entradas sin factura |
+| `supplierContacts` / `supplierAddresses` | La agenda. El principal va primero |
+| `supplierProducts(... branchUuid, preferredOnly)` | Qué surte, con **su costo contra el promedio nuestro**, la existencia actual y cuántos proveedores más lo traen |
+| `supplierStatement(... from, to)` | El estado de cuenta con `openingBalance`, `closingBalance` y `signedAmount` por fila |
+| `createSupplier` | Alta. Exige un nombre —de negocio o de persona— y genera el código del nombre |
+| `updateSupplier` | Cambios de ficha, límite y estado |
+| `addSupplierContact` / `removeSupplierContact` | El primero queda principal sin pedirlo; al quitar al principal, otro toma su lugar |
+| `addSupplierAddress` / `removeSupplierAddress` | Con marcas de facturación y de despacho, que suelen ser sitios distintos |
+| `linkSupplierProduct` / `unlinkSupplierProduct` | Vincular es un `upsert`: revincular corrige el precio |
+
+Tres cosas que no son evidentes:
+
+- **`signedAmount` lo pone el servidor.** Qué tipos suman y cuáles restan es una regla del negocio; repetirla en el navegador es la forma de que un día no coincidan.
+- **Vaciar un campo se manda como `""`, no omitido.** El servicio lo guarda como `null`; con `undefined` TypeORM lo ignora y borrar un correo desde la pantalla no borraría nada.
+- **`supplierProfile`, `supplierContacts` y `supplierAddresses` declaran `storeUuid` aunque no lo usen.** Lo lee `TenantGuard` de los argumentos, y un argumento que el esquema no conoce se rechaza con un 400 antes de llegar al guard.
+
 ### Punto de venta
 
 Detrás de `GqlAuthGuard` + `TenantGuard`. **Sin `StoreOwnerGuard`**: cobrar y abrir caja es lo que hace el vendedor, y exigir al dueño dejaría la tienda sin vender la mitad del día. Lo único reservado al dueño es el retiro de efectivo, que lo comprueba el servicio.
@@ -140,6 +309,31 @@ Tres cosas de estas consultas que no son evidentes:
 
 `storeInventoryReport` no acepta fechas: no hay histórico de saldos por fecha en el modelo. El detalle, en [dashboards.md](./dashboards.md).
 
+### Tipo de cambio
+
+Lectura con `GqlAuthGuard` + `TenantGuard`. **La publicación oficial es visible para cualquier usuario autenticado**: la tasa del banco central no es información de un negocio concreto, vive sin `store_id` y la comparten todas las tiendas. Las comerciales sí están alcanzadas por la tienda.
+
+**Registrar la tasa lo hace cualquiera de la tienda.** La tasa del día se teclea al abrir el mostrador, y hacer esperar al dueño significa operar la mañana entera con la de ayer. **Borrar lleva `StoreOwnerGuard`** y solo alcanza a las de la tienda.
+
+| Operación | Qué hace |
+|---|---|
+| `ratesView(...)` | El histórico con nueve filtros. Cada fila trae `previousRate`, `change` y `daysSincePrevious`; la vista trae el piso, el techo y el promedio **de todo el filtro** |
+| `rateSummary(from, to, days)` | La oficial y la comercial vigentes, el `spread` entre las dos, `missingToday`, `changeInRange` y la `series` del gráfico |
+| `ratePairs(...)` | Los pares que ya tienen tasa, con la última y cuántas hay |
+| `currencyOptions(...)` | Las monedas del catálogo, marcando la de la tienda |
+| `exchangeRate(from, to, date)` | La tasa aplicable a una fecha, con respaldo a la última anterior |
+| `convertCurrency(amount, from, to, date)` | Convierte, y devuelve **qué tasa aplicó** |
+| `registerExchangeRate` | Registra o corrige. Idempotente por par, fecha y fuente |
+| `deleteExchangeRate` | Borra una de la tienda. Rechaza las globales |
+
+Cinco cosas que no son evidentes:
+
+- **`change` compara con la anterior del mismo par, la misma fuente y el mismo dueño.** La ventana parte también por `store_id`: comparar la comercial de la tienda con la oficial global daría una variación inventada. Es la única cifra que hace legible una columna de números casi iguales.
+- **`missingToday` es el dato con el que abre la pantalla.** Con el córdoba deslizándose todos los días, operar con la tasa de la semana pasada cuesta plata en cada cambio, y esa pérdida no aparece en ningún informe: se diluye en el margen de cada venta en dólares.
+- **Las vigentes tienen respaldo a la anterior a propósito.** Si nadie registró la de hoy, la de ayer sigue siendo la que se está usando; esconderla sería peor que enseñarla con su fecha.
+- **`daysSinceLast` y `daysSincePrevious` se restan en SQL.** `rate_date` llega como fecha a medianoche UTC, y restarla en JavaScript con la zona de Nicaragua corre el resultado un día entero.
+- **La oficial no se borra, se sobrescribe.** Una tasa global mal capturada la comparten todas las tiendas, y permitir el borrado desde una la quitaría de las demás. El alta es idempotente: registrarla otra vez con el valor bueno la corrige.
+
 ### Queries de plataforma
 
 Detrás de `GqlAuthGuard` + `PlatformAdminGuard`, solo para personal de Nicore:
@@ -187,6 +381,7 @@ Además de las de autenticación, existen cuatro:
 | `updateMyProfile` | users | `GqlAuthGuard` | Datos del propio usuario |
 | `createSeller` | users | + `TenantGuard`, `StoreOwnerGuard` | Alta de vendedor con su ficha de empleado, en una transacción |
 | `registerExchangeRate` | exchange-rates | `GqlAuthGuard` | Registra o corrige una tasa. Idempotente por par, fecha y fuente |
+| `deleteExchangeRate` | exchange-rates | + `TenantGuard`, `StoreOwnerGuard` | Borra una tasa de la tienda. Rechaza las globales |
 | `registerPlatformPayment` | billing | + `PlatformAdminGuard` | Cobro de plataforma. Admite parciales y reactiva al saldar |
 | `createStore` | stores | + `PlatformAdminGuard` | Alta completa de una tienda, en una transacción |
 | `generatePlatformCharges` | billing | + `PlatformAdminGuard` | Emite los cargos del período. Admite ensayo |

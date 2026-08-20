@@ -13,6 +13,7 @@ import { User } from '../../users/entities/user.entity';
 import { SalePayment } from '../../sales/entities/sale-payment.entity';
 import { SaleReturnPayment } from '../../sales/entities/sale-return-payment.entity';
 import { CustomerCreditTransaction } from '../../customers/entities/customer-credit-transaction.entity';
+import { ExpensePayment } from '../../expenses/entities/expense-payment.entity';
 import { CashRegisterSession } from './cash-register-session.entity';
 
 /**
@@ -95,6 +96,26 @@ export class CashMovement {
   @JoinColumn({ name: 'credit_transaction_id' })
   @Field(() => CustomerCreditTransaction, { nullable: true })
   creditTransaction?: Relation<CustomerCreditTransaction>;
+
+  @Column({ name: 'expense_payment_id', type: 'bigint', nullable: true })
+  @HideField()
+  expensePaymentId?: number;
+
+  /**
+   * Pago de gasto que originó este movimiento.
+   *
+   * Pagar un gasto en efectivo saca plata de la gaveta, y sin este enlace ese
+   * retiro era indistinguible de uno que alguien hiciera a mano. La
+   * contabilidad lo habría contabilizado dos veces —una por el pago del gasto y
+   * otra por el retiro— y el gasto saldría al doble en el estado de resultados.
+   */
+  @ManyToOne(() => ExpensePayment, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
+  @JoinColumn({ name: 'expense_payment_id' })
+  @Field(() => ExpensePayment, { nullable: true })
+  expensePayment?: Relation<ExpensePayment>;
 
   /** Referencia externa del movimiento. */
   @Column({ name: 'reference', type: 'varchar', length: 255, nullable: true })

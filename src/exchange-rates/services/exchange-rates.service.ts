@@ -25,6 +25,7 @@ import {
 } from '../models/exchange-rates';
 import { ExchangeRateSource } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
+import { TenantScope } from '../../common/tenant/tenant-scope';
 
 @Injectable()
 export class ExchangeRatesService {
@@ -265,6 +266,41 @@ export class ExchangeRatesService {
       status: 'ok',
       uuid: saved.uuid,
       message: 'Tasa de cambio registrada',
+    };
+  }
+
+  /**
+   * Borra una tasa mal registrada.
+   *
+   * **Solo las de la tienda.** La publicación oficial no es de ningún negocio:
+   * si una tienda pudiera borrarla, la quitaría de las demás. Una tasa oficial
+   * mal capturada se corrige registrándola otra vez —el alta es idempotente por
+   * par, fecha y fuente— y no borrándola.
+   *
+   * Se borra de verdad y no en blando: una tasa es un dato de referencia, no un
+   * hecho contable. Lo que se apoya en ella son los documentos, y esos ya
+   * guardan su propio `exchange_rate` congelado en el momento de emitirse.
+   */
+  async deleteRate(scope: TenantScope, uuid: string): Promise<SuccessResponse> {
+    const rate = await this.rateRepo.findOne({ where: { uuid } });
+    if (!rate) {
+      throw new NotFoundException(`Tasa ${uuid} no encontrada`);
+    }
+    if (rate.storeId === null || rate.storeId === undefined) {
+      throw new BadRequestException(
+        'Esa es la tasa oficial publicada y la comparten todas las tiendas. Si está mal, registrala otra vez con el valor correcto: el alta sobrescribe.',
+      );
+    }
+    if (!scope.effectiveStoreIds.includes(Number(rate.storeId))) {
+      throw new NotFoundException(`Tasa ${uuid} no encontrada`);
+    }
+
+    await this.rateRepo.delete({ id: rate.id });
+
+    return {
+      status: 'ok',
+      uuid,
+      message: `Tasa del ${this.asDateString(rate.rateDate)} eliminada.`,
     };
   }
 
