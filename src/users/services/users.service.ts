@@ -5,7 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
-import { Repository, DataSource, ILike, FindOptionsWhere } from 'typeorm';
+import { Repository, DataSource } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -17,7 +17,6 @@ import { Employee } from '../../employees/entities/employee.entity';
 import { EmployeeUser } from '../../employees/entities/employee-user.entity';
 import { EmployeeBranch } from '../../employees/entities/employee-branch.entity';
 import { StoreBranch } from '../../stores/entities/store-branch.entity';
-import { FetchUsersArgs } from '../dto/fetch-users.args';
 import { CreateUserInput } from '../dto/create-user.input';
 import { CreateSellerInput } from '../dto/create-seller.input';
 import { UpdateMyProfileInput } from '../dto/update-my-profile.input';
@@ -233,36 +232,10 @@ export class UsersService {
   // ─── Consultas ──────────────────────────────────────────────────────────────
 
   /** Listado paginado de usuarios con búsqueda por nombre/email. */
-  async findAll(args: FetchUsersArgs) {
-    const { page, take, search, status } = args;
-    const skip = (page - 1) * take;
-
-    const base: FindOptionsWhere<User> = status ? { status } : {};
-    const where: FindOptionsWhere<User>[] | FindOptionsWhere<User> = search
-      ? [
-          { ...base, firstname: ILike(`%${search}%`) },
-          { ...base, lastname: ILike(`%${search}%`) },
-          { ...base, email: ILike(`%${search}%`) },
-        ]
-      : base;
-
-    const [data, total] = await this.userRepo.findAndCount({
-      where,
-      skip,
-      take,
-      order: { createdAt: 'DESC' },
-    });
-
-    const lastPage = Math.ceil(total / take);
-    return {
-      data,
-      total,
-      currentPage: page,
-      prevPage: page - 1 < 1 ? null : page - 1,
-      nextPage: page + 1 > lastPage ? null : page + 1,
-      lastPage,
-    };
-  }
+  // La consulta global de usuarios se quitó: no acotaba por tienda y cualquier
+  // sesión válida listaba las cuentas de todos los negocios. Lo que la sustituye
+  // es `StoreUsersViewsService`, acotado y solo para el dueño; el listado de
+  // plataforma vive en `PlatformUsersService`, detrás de PlatformAdminGuard.
 
   /** Busca un usuario por uuid. */
   async findOne(uuid: string): Promise<User> {

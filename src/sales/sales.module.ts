@@ -27,6 +27,8 @@ import { CheckoutResolver } from './resolvers/checkout.resolver';
 import { SalesResolver } from './resolvers/sales.resolver';
 import { CheckoutService } from './services/checkout.service';
 import { SaleReturnsService } from './services/sale-returns.service';
+import { SaleReturnViewsService } from './services/sale-return-views.service';
+import { SaleReturnsResolver } from './resolvers/sale-returns.resolver';
 import { SalesService } from './services/sales.service';
 
 /**
@@ -69,8 +71,10 @@ import { SalesService } from './services/sales.service';
     SalesService,
     CheckoutService,
     SaleReturnsService,
+    SaleReturnViewsService,
     SalesResolver,
     CheckoutResolver,
+    SaleReturnsResolver,
   ],
   exports: [TypeOrmModule, SalesService, CheckoutService, SaleReturnsService],
 })

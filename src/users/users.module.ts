@@ -14,6 +14,9 @@ import { UsersService } from './services/users.service';
 import { PlatformUsersService } from './services/platform-users.service';
 import { PlatformUsersResolver } from './resolvers/platform-users.resolver';
 import { UsersResolver } from './resolvers/users.resolver';
+import { StoreAccessService } from './services/store-access.service';
+import { StoreUsersViewsService } from './services/store-users-views.service';
+import { AuditModule } from '../audit/audit.module';
 import { RolesModule } from '../roles/roles.module';
 
 @Module({
@@ -33,10 +36,14 @@ import { RolesModule } from '../roles/roles.module';
     ]),
     // RolesService resuelve el rol de la membresía al crear un usuario.
     RolesModule,
+    // Dar y quitar el acceso a la tienda queda registrado.
+    AuditModule,
   ],
   providers: [
     UsersService,
     UsersResolver,
+    StoreUsersViewsService,
+    StoreAccessService,
     PlatformUsersService,
     PlatformUsersResolver,
   ],

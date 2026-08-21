@@ -22,8 +22,12 @@ import { FetchStoresArgs } from '../dto/fetch-stores.args';
 import { BusinessType } from '../entities/business-type.entity';
 import { Store } from '../entities/store.entity';
 import { StoreBranch } from '../entities/store-branch.entity';
+import { StoreConfigView } from '../models/store-config-view';
 import { StoresPaginated } from '../models/stores';
+import { StoreConfigService } from '../services/store-config.service';
 import { StoresService } from '../services/stores.service';
+import { UpdateStoreProfileInput } from '../dto/update-store-profile.input';
+import { UpdateStoreSettingsInput } from '../dto/update-store-settings.input';
 
 /**
  * Resolver de consultas del módulo de tiendas.
@@ -38,6 +42,7 @@ export class StoresResolver {
   constructor(
     private readonly storesService: StoresService,
     private readonly branchesService: BranchesService,
+    private readonly config: StoreConfigService,
   ) {}
 
   /** Listado paginado de tiendas. */
@@ -161,5 +166,52 @@ export class StoresResolver {
     @ReqInfo() request: RequestInfo,
   ): Promise<SuccessResponse> {
     return this.branchesService.updateSettings(input, scope, user.id, request);
+  }
+
+  // ─── La configuración de la tienda ──────────────────────────────────────────
+
+  /**
+   * Lo que el dueño puede ver y cambiar de su propia tienda.
+   *
+   * Existe porque no había nada: el nombre, el RUC, si se fía y con qué límite
+   * quedaban como los dejó el alta de Nicore, y corregir un dato mal escrito
+   * pasaba por pedir que se lo tocaran en la base.
+   */
+  @Query(() => StoreConfigView, { name: 'storeConfig' })
+  @UseGuards(StoreOwnerGuard)
+  storeConfig(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) storeUuid: string,
+  ): Promise<StoreConfigView> {
+    return this.config.find(scope, storeUuid);
+  }
+
+  /** Nombre, razón social, RUC y datos de contacto. */
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  updateStoreProfile(
+    @Args('input') input: UpdateStoreProfileInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.config.updateProfile(input, scope, user.id, request);
+  }
+
+  /**
+   * Fiado, límite, comisiones, existencia negativa y turno de caja.
+   *
+   * **No** incluye zona horaria, moneda ni impuesto: los tres reinterpretan lo
+   * ya registrado y se ajustan desde el console. Ver store-config.service.ts.
+   */
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  updateStoreSettings(
+    @Args('input') input: UpdateStoreSettingsInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.config.updateSettings(input, scope, user.id, request);
   }
 }

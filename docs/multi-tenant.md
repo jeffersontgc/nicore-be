@@ -105,3 +105,28 @@ Si un usuario pertenece a varias cuentas, `login` acepta `tenantUuid` para elegi
 **El guard es obligatorio pero no automático.** Un resolver que olvide `TenantGuard` no recibirá alcance, y `@Tenant()` falla con un mensaje explícito en lugar de asumir "todas las tiendas" — un olvido rompe la petición en vez de filtrar datos. Aun así, la defensa definitiva sería **Row Level Security de Postgres**: políticas en la propia base que rechacen filas de otra tienda aunque el código olvide el filtro. Es el refuerzo natural cuando empiecen las mutaciones.
 
 **El rol todavía no restringe nada.** `ValidatedUser.tenant.roleCode` está disponible, pero no hay guard que lo use. El aislamiento responde "de qué negocio son estos datos"; los permisos responderán "qué puede hacer esta persona dentro de su negocio".
+
+## Un caso real: las consultas de usuarios
+
+Las queries `users` y `user` iban detrás de **solo `GqlAuthGuard`**. Sin
+`TenantGuard` y sin filtro en el servicio, cualquier sesión válida listaba las
+cuentas de todos los negocios de la plataforma. Se comprobó con el token de una
+vendedora de la tienda de demostración: devolvió los 9 usuarios de las 5
+tiendas, con el correo del superadministrador incluido.
+
+No aparecía en ninguna pantalla —el frontend no las consumía— y no rompía nada.
+Es exactamente el modo en que este tipo de fallo sobrevive: **el aislamiento que
+falta no da error**, solo devuelve de más.
+
+Las dos se quitaron, junto con el `findAll` sin acotar del servicio, para que
+nadie las vuelva a exponer conectando un resolver. Lo que las sustituye
+—`storeUsersView`— recibe el `storeUuid` que `TenantGuard` verifica y filtra por
+él en el `where`.
+
+De aquí salen dos reglas prácticas:
+
+- **Una consulta que devuelve entidades de un tenant lleva `TenantGuard`.** Si
+  no recibe un argumento que el guard pueda verificar, es que le falta.
+- **Auditar los guards uno a uno, no confiar en que las pantallas los
+  ejerciten.** Estas dos llevaban meses abiertas porque ninguna pantalla las
+  llamaba.

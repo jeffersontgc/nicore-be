@@ -68,7 +68,7 @@ query    { mySuspension: SuspensionDetail }   # única query que responde una se
 
 | Módulo | Listados paginados | Búsqueda por uuid | Listados simples |
 |---|---|---|---|
-| users | `users` | `user`, `me` | `myTenants` |
+| users | `storeUsersView` | `me`, `myTenants` | — |
 | roles | — | `role` | `roles`, `permissions` |
 | stores | `stores` | `store` | `businessTypes`, `storeBranches` |
 | employees | `employees`, `employeeDirectory`, `attendanceView`, `leavesView` | `employee`, `employeeProfile` | `departments`, `positions`, `departmentsView`, `positionsView`, `leaveTypesView` |
@@ -366,6 +366,9 @@ Detrás de `GqlAuthGuard` + `TenantGuard`. **Sin `StoreOwnerGuard`**: cobrar y a
 | `parkSale` | Guarda la venta sin cobrarla (`DRAFT`). No toca inventario, ni caja, ni fiado |
 | `discardParkedSale` | Borra una pausada. Nunca movió nada |
 | `cancelSale` | Anula una venta **del turno abierto**: devuelve mercadería, efectivo y crédito |
+| `returnableSale(storeUuid, saleNumber)` | La venta y sus líneas devolvibles, o `null`. Trae el tope por línea y por qué no se puede, si no se puede |
+| `saleReturnsView(...)` | Historial de devoluciones, con los totales del filtro. Afinados: `cashOnly`, `againstDebtOnly` |
+| `createSaleReturn` | Registra la nota de crédito: mercadería, deuda, gaveta y estado de la venta en **una transacción** |
 
 Cinco cosas de estas operaciones que no son evidentes:
 
@@ -374,6 +377,7 @@ Cinco cosas de estas operaciones que no son evidentes:
 - **Sin caja abierta no se vende.** `createSale` exige turno antes de calcular nada.
 - **Pasarse del límite de crédito no bloquea, pero exige `overLimitApproved`**, para que quede la huella de que alguien lo autorizó.
 - **Anular solo alcanza al turno abierto.** Deshacer una venta de ayer es una devolución, que es otro documento.
+- **La devolución decide a dónde va la plata, no la pantalla.** Si la venta fiada sigue con saldo, primero baja la deuda y solo lo que sobra se entrega; el método de pago se exige únicamente si sobra algo. En efectivo hace falta turno abierto **y** saldo en la gaveta. Ver [sale-returns.md](./sale-returns.md).
 
 ### Reportes de la tienda
 
@@ -470,6 +474,9 @@ Además de las de autenticación, existen cuatro:
 | `updateMyProfile` | users | `GqlAuthGuard` | Datos del propio usuario |
 | `createSeller` | users | + `TenantGuard`, `StoreOwnerGuard` | Alta de vendedor con su ficha de empleado, en una transacción |
 | `registerExchangeRate` | exchange-rates | `GqlAuthGuard` | Registra o corrige una tasa. Idempotente por par, fecha y fuente |
+| `updateStoreProfile` | stores | + `TenantGuard`, `StoreOwnerGuard` | Nombre, razón social, RUC y contacto de la propia tienda |
+| `updateStoreSettings` | stores | + `TenantGuard`, `StoreOwnerGuard` | Fiado, límite, comisiones y existencia negativa. **No** incluye zona horaria, moneda ni impuesto |
+| `setStoreUserAccess` | users | + `TenantGuard`, `StoreOwnerGuard` | Da o quita el acceso a la tienda. La cuenta y el expediente no se tocan |
 | `activateAccounting` | accounting | + `TenantGuard`, `StoreOwnerGuard` | Siembra el plan de cuentas, los diarios y los enlaces. Idempotente |
 | `postAccountingEntries` | accounting | + `TenantGuard`, `StoreOwnerGuard` | Contabiliza la operación del rango. Devuelve el detalle por origen |
 | `deleteExchangeRate` | exchange-rates | + `TenantGuard`, `StoreOwnerGuard` | Borra una tasa de la tienda. Rechaza las globales |

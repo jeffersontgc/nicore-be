@@ -10,6 +10,7 @@ import { BusinessType } from '../../../stores/entities/business-type.entity';
 import { StoreBranch } from '../../../stores/entities/store-branch.entity';
 import { Store } from '../../../stores/entities/store.entity';
 import { PlatformStoresService } from '../../../stores/services/platform-stores.service';
+import { StoreConfigService } from '../../../stores/services/store-config.service';
 import { UserTenant } from '../../../users/entities/user-tenant.entity';
 import { User } from '../../../users/entities/user.entity';
 import { PaymentMethodType, RoleScope } from '../../../utils/enums';
@@ -238,6 +239,20 @@ export const seedStore = async (
   // La zona de la tienda manda en todo lo que diga "hoy". Se lee de la fila y
   // no de la constante: si alguien la cambia, la siembra la sigue.
   const timezone = store.timezone ?? DEMO.timezone;
+
+  // ─── Las comisiones, por el servicio de verdad ────────────────────────────
+  //
+  // El alta de plataforma no acepta el interruptor de comisiones —se pactan
+  // igual que el fiado, pero el input no lo lleva—, así que se enciende con la
+  // misma mutación que usa el dueño. Hace falta: desde que el motor **respeta**
+  // el interruptor, una tienda demo con comisiones y el interruptor apagado no
+  // podría devengar nada.
+  const config = get<StoreConfigService>(StoreConfigService);
+  await config.updateSettings(
+    { storeUuid: store.uuid, commissionEnabled: true },
+    scope,
+    user.id,
+  );
 
   log('tienda', `lista · ${store.name} · ${branch.name} · ${timezone}`);
 

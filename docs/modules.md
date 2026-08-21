@@ -19,6 +19,7 @@ Autenticación completa con JWT, sesiones persistidas y rotación de refresh tok
 ### `users`
 Entidades: `User`, `UserSession`, `UserInvitation`, `UserTenant`, `UserTenantStore`, `UserTenantBranch`.
 Queries: `me`, `myTenants`, `users` (paginado), `user`. Mutaciones: `updateMyProfile`, `createSeller`.
+`storeUsersView` y `setStoreUserAccess` son la lista de quién entra a la tienda y el interruptor de su acceso, acotados y solo para el dueño. Sustituyen a `users` y `user`, que no filtraban por tienda y dejaban a cualquier sesión listar las cuentas de toda la plataforma.
 
 `createSeller` da de alta un vendedor con su ficha de empleado en una sola transacción — sin `Employee` no podría figurar en `sale_sellers` ni cobrar comisiones. Solo el dueño puede invocarla. Ver [auth.md](./auth.md#alta-de-vendedores).
 
@@ -37,6 +38,7 @@ Entidades: `BusinessType`, `Store`, `StoreBranch`, `StoreSetting`, `BranchSettin
 Queries de tienda: `stores` (paginado), `store`, `businessTypes`, `storeBranches`.
 Queries de plataforma: `platformStores` (paginado, con filtros), `platformStore`. Mutación: `createStore`.
 `DocumentSequence` gobierna la numeración de cotizaciones, órdenes, recibos, facturas y notas de crédito por tienda o sucursal.
+El dueño mantiene los datos de su tienda y su operación con `storeConfig`, `updateStoreProfile` y `updateStoreSettings`. Zona horaria, moneda e impuesto **no** se editan desde la tienda: reinterpretan lo ya registrado. Ver [store-config.md](./store-config.md).
 
 **Dos resolvers sobre la misma tabla, a propósito.** `StoresResolver` acota por `TenantScope` y responde "mis tiendas"; `PlatformStoresResolver` va detrás de `PlatformAdminGuard` y responde "todas las tiendas". Unirlos obligaría a un `if (esSuperadmin)` dentro del aislamiento multi-tenant, que es justo la condición que un día falla abierta y expone todos los negocios a la vez.
 
@@ -110,8 +112,9 @@ A diferencia del fiado del cliente, **pasarse del límite avisa pero no bloquea*
 
 ### `sales`
 19 entidades. Flujo `SalesQuote` → `SalesOrder` → `Sale`, más `SaleItem`, `SaleItemTax`, `SaleSeller`, `SaleDiscount`, `SaleItemDiscount`, `PaymentMethod`, `SalePayment`, `SaleStatusHistory`, `Promotion` (+ productos y categorías), `SaleReturn`, `SaleReturnItem`, `SaleReturnPayment`.
-Queries: `sales`, `sale`, `salesOrders`, `salesOrder`, `salesQuotes`, `salesQuote`, `paymentMethods`.
+Queries: `sales`, `sale`, `salesOrders`, `salesOrder`, `salesQuotes`, `salesQuote`, `paymentMethods`, `returnableSale`, `saleReturnsView`.
 `SaleSeller` permite repartir una venta entre varios vendedores, base del cálculo de comisiones.
+Las devoluciones son documento aparte —nota de crédito `NC-…`— y no anulan la venta: bajan la deuda antes de entregar plata, y en efectivo exigen caja abierta con saldo. Ver [sale-returns.md](./sale-returns.md).
 
 ### `cash-registers`
 Entidades: `CashRegister`, `CashRegisterSession`, `CashMovement`.

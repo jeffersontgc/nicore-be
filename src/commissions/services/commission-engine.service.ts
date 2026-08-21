@@ -116,6 +116,18 @@ export class CommissionEngineService {
     userId: number,
   ): Promise<AccrualOutcome[]> {
     const store = await this.storeInfo(scope, storeUuid);
+
+    // El interruptor de comisiones **manda**.
+    //
+    // Estaba en la tabla y no lo leía nadie: se devengaba igual con la tienda
+    // configurada para no comisionar. Un ajuste que no hace nada es peor que no
+    // tenerlo, porque quien lo apaga se queda creyendo que apagó algo.
+    if (!store.commissionEnabled) {
+      throw new BadRequestException(
+        'Esta tienda no comisiona. Activá las comisiones en Configuración y volvé a intentar.',
+      );
+    }
+
     if (from > to) {
       throw new BadRequestException(
         'La fecha de inicio del rango es posterior a la de fin.',
@@ -751,15 +763,23 @@ export class CommissionEngineService {
   private async storeInfo(
     scope: TenantScope,
     storeUuid: string,
-  ): Promise<{ id: number; timezone: string }> {
+  ): Promise<{ id: number; timezone: string; commissionEnabled: boolean }> {
     const [row]: Row[] = await this.dataSource.query(
-      `SELECT id::text AS id, coalesce(timezone, 'America/Managua') AS timezone
-         FROM stores WHERE uuid = $1 AND id = ANY($2::bigint[])`,
+      `SELECT s.id::text AS id,
+              coalesce(s.timezone, 'America/Managua') AS timezone,
+              coalesce(cfg.commission_enabled, false)::text AS commission_enabled
+         FROM stores s
+         LEFT JOIN store_settings cfg ON cfg.store_id = s.id
+        WHERE s.uuid = $1 AND s.id = ANY($2::bigint[])`,
       [storeUuid, scope.effectiveStoreIds],
     );
     if (!row) {
       throw new BadRequestException('Esa tienda no existe.');
     }
-    return { id: Number(row.id), timezone: row.timezone as string };
+    return {
+      id: Number(row.id),
+      timezone: row.timezone as string,
+      commissionEnabled: row.commission_enabled === 'true',
+    };
   }
 }

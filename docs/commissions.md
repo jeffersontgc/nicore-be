@@ -177,3 +177,17 @@ expone lo que gana cada persona del equipo, y eso no es asunto del mostrador.
   con un bono por meta.
 - **Comisión por cobranza** al que recupera un fiado viejo, que no es el que
   vendió.
+
+## El interruptor de la tienda
+
+`store_settings.commission_enabled` **manda**: con él apagado, `accrueCommissions`
+se niega y contesta que la tienda no comisiona, sin mirar un solo empleado.
+
+No siempre fue así. La columna estaba desde el diagrama original y no la leía
+nadie: se devengaba igual con la tienda configurada para no comisionar. Se
+encontró al construir la pantalla de configuración, cuando había que decidir si
+poner el interruptor: un ajuste que no hace nada es peor que no tenerlo, porque
+quien lo apaga se queda creyendo que apagó algo.
+
+Se enciende desde **Configuración → Datos de la tienda**. El seeder de
+demostración lo enciende llamando al mismo servicio que usa el dueño.

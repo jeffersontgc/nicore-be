@@ -14,6 +14,8 @@
 | [sales-history.md](./sales-history.md) | Historial de ventas del dueño: mes → día → persona, y las reglas que dan números mal si se ignoran |
 | [taxes.md](./taxes.md) | IVA: interruptor por tienda, precio inclusivo y la mezcla de exentos y gravados |
 | [barcodes.md](./barcodes.md) | Códigos de barras: varios por variante, el escaneo y qué se dejó fuera |
+| [store-config.md](./store-config.md) | Configuración de la tienda: qué cambia el dueño, qué ajusta Nicore y por qué; quién entra a la tienda |
+| [sale-returns.md](./sale-returns.md) | Devoluciones: qué las separa de una anulación, a dónde va la plata y el tope de lo ya devuelto |
 | [store-credit.md](./store-credit.md) | **Diseño acordado, sin implementar.** Fiado: cuenta por tienda, movimiento por sucursal, límites y abonos |
 | [accounting.md](./accounting.md) | Partida doble: motor de asientos, plan de cuentas, informes, cierre y conciliación |
 | [commissions.md](./commissions.md) | Comisiones ganadas al cobrar: motor de devengo, cómo interactúan las reglas, aprobar y liquidar |

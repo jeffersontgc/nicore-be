@@ -4,9 +4,14 @@ import { UseGuards } from '@nestjs/common';
 import { User } from '../entities/user.entity';
 import { UserTenant } from '../entities/user-tenant.entity';
 import { UsersService } from '../services/users.service';
-import { UsersPaginated } from '../models/users';
-import { FetchUsersArgs } from '../dto/fetch-users.args';
+import { StoreAccessService } from '../services/store-access.service';
+import { StoreUsersViewsService } from '../services/store-users-views.service';
+import { StoreUsersView } from '../models/store-user-views';
+import { FetchStoreUsersArgs } from '../dto/fetch-store-users.args';
+import { SetStoreUserAccessInput } from '../dto/set-store-user-access.input';
 import { UpdateMyProfileInput } from '../dto/update-my-profile.input';
+import { ReqInfo } from '../../audit/decorators/request-info.decorator';
+import type { RequestInfo } from '../../audit/decorators/request-info.decorator';
 import { SuccessResponse } from '../../utils/models/success';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
 import { StoreOwnerGuard } from '../../auth/guards/store-owner.guard';
@@ -19,7 +24,11 @@ import type { ValidatedUser } from '../../auth/strategies/jwt.strategy';
 
 @Resolver(() => User)
 export class UsersResolver {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly storeUsersViews: StoreUsersViewsService,
+    private readonly storeAccess: StoreAccessService,
+  ) {}
 
   // ─── Perfil del usuario autenticado ─────────────────────────────────────────
 
@@ -63,17 +72,38 @@ export class UsersResolver {
     return this.usersService.createSeller(input, scope, user.id);
   }
 
-  // ─── Administración de usuarios ─────────────────────────────────────────────
+  // ─── Quién puede entrar a la tienda ─────────────────────────────────────────
 
-  @Query(() => UsersPaginated, { name: 'users' })
-  @UseGuards(GqlAuthGuard)
-  findAll(@Args() args: FetchUsersArgs) {
-    return this.usersService.findAll(args);
+  /**
+   * Los usuarios **de esta tienda**.
+   *
+   * Sustituye a `users` y `user`, que iban solo detrás de `GqlAuthGuard` y no
+   * acotaban por tienda: cualquier sesión válida —el token de una vendedora
+   * incluido— listaba las cuentas de todos los negocios de la plataforma y el
+   * correo del superadministrador. Se comprobó con un token de vendedora antes
+   * de quitarlas. Quien necesita el listado global es el console, y para eso
+   * tiene `platformUsers` detrás de `PlatformAdminGuard`.
+   *
+   * Solo el dueño: saber quién más entra a la tienda no es cosa de un vendedor.
+   */
+  @Query(() => StoreUsersView, { name: 'storeUsersView' })
+  @UseGuards(GqlAuthGuard, TenantGuard, StoreOwnerGuard)
+  storeUsersView(
+    @Tenant() scope: TenantScope,
+    @Args() args: FetchStoreUsersArgs,
+  ): Promise<StoreUsersView> {
+    return this.storeUsersViews.findAll(scope, args);
   }
 
-  @Query(() => User, { name: 'user' })
-  @UseGuards(GqlAuthGuard)
-  findOne(@Args('uuid', { type: () => String }) uuid: string) {
-    return this.usersService.findOne(uuid);
+  /** Da o quita el acceso a la tienda. La cuenta y el expediente no se tocan. */
+  @Mutation(() => SuccessResponse)
+  @UseGuards(GqlAuthGuard, TenantGuard, StoreOwnerGuard)
+  setStoreUserAccess(
+    @Args('input') input: SetStoreUserAccessInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.storeAccess.setAccess(input, scope, user.id, request);
   }
 }
