@@ -45,25 +45,79 @@ habría quedado si alguien hubiera usado la aplicación**.
 
 | Qué | Por qué |
 |---|---|
-| Los métodos de pago | **No hay servicio ni mutación que los cree.** Ver el hueco de abajo |
+| Los métodos de pago | **No hay servicio ni mutación que los cree.** Ver los hallazgos de abajo |
 | El `uuid` de esos métodos | La columna no tiene generador por defecto |
 | Las fechas de ventas, turnos y fichajes | Los servicios sellan con `CURRENT_TIMESTAMP`, que es lo correcto en producción y deja una demo de treinta operaciones del mismo minuto |
+| `sale_sellers` en dos ventas | El punto de venta todavía no pregunta quién vendió: la atribución va por `employee_users`. Sin escribirlas, el reparto por porcentaje se queda sin un caso vivo |
 
 Nada más. Todo lo demás pasa por el servicio que le corresponde.
 
-## Un hueco del producto que la siembra dejó a la vista
+### Las dos ventas a medias
 
-**Una tienda recién creada desde el console no puede vender.**
+Sesenta y cuarenta entre Ana y Bayardo: el que atendió y el que fue a bajar el
+material. Es la venta grande de la obra, la que se hace entre dos.
+
+Y deja a la vista, con números, la regla que nadie adivina: la V-000013 produce
+**dos comisiones por vendedor** —una al 5 % general y otra al 8 % de herramienta,
+cada una sobre su parte del 60/40— porque los porcentajes compiten por línea y
+gana el más específico.
+
+| Quién | Base | Comisión | Tasa |
+|---|---|---|---|
+| Ana (60 %) | 2 575,30 | 128,77 | 5 % |
+| Ana (60 %) | 1 471,30 | 117,70 | 8 % |
+| Bayardo (40 %) | 1 716,87 | 85,84 | 5 % |
+| Bayardo (40 %) | 980,87 | 78,47 | 8 % |
+
+## Tres huecos del producto que la siembra dejó a la vista
+
+Sembrar contra los servicios de verdad, y después cruzar las cifras entre
+módulos, encontró tres cosas que no son fallos de la siembra. Ninguna rompe nada
+hoy; las tres se arreglan.
+
+### 1. Una tienda recién creada no puede vender
+
 `PlatformStoresService.create` monta tienda, sucursal, ajustes, suscripción,
 módulos y el usuario dueño — pero **no crea métodos de pago**, y
 `CheckoutService` rechaza cualquier venta sin uno. No hay servicio, mutación ni
-pantalla que los cree: hay que insertarlos por debajo.
+pantalla que los cree: hay que insertarlos por debajo, que es lo que hace la
+siembra.
 
-La siembra los inserta y lo dice en un comentario, pero el arreglo de verdad es
-uno de estos dos, y es una decisión de producto:
+Dos arreglos posibles, y es decisión de producto: sembrarlos en `create` —como se
+siembran los módulos y las secuencias— o una pantalla de configuración.
 
-- sembrarlos en `create`, como se siembran los módulos y las secuencias, o
-- una pantalla de configuración para administrarlos.
+### 2. La existencia inicial nunca entra a los libros
+
+**El más serio de los tres.** Con la demo sembrada, el almacén tiene C$ 19 561 al
+costo y la cuenta de inventario de los libros marca **−176 478**. La diferencia
+son exactamente los C$ 196 039 de existencia inicial del catálogo.
+
+El motivo: `createProduct` con `openingStock` escribe movimientos
+`ADJUSTMENT_IN` **sin documento de ajuste**, y el origen `INVENTORY_ADJUSTMENT`
+del motor lee `inventory_adjustments`. La entrada es invisible para la
+contabilidad, mientras cada venta sí abona inventario contra el costo de venta.
+El resultado es una cuenta de inventario que se hunde en negativo y un balance
+que subestima el activo por el valor del inventario cargado.
+
+Le pasa a **cualquier tienda** que cargue su catálogo con existencia inicial y
+después active la contabilidad — que es el orden natural.
+
+El arreglo limpio es que `createProduct` cree un `inventory_adjustments` de
+apertura: el movimiento ya existe, lo que le falta es su documento. De paso le
+daría trazabilidad, que hoy no tiene — no hay forma de saber quién cargó esos
+196 mil.
+
+### 3. Nadie puede devolver una venta
+
+Cinco servicios **leen** `sale_returns` —el origen `SALE_RETURN` del motor
+contable, el descuento de comisión por devolución, las vistas de comisiones y los
+informes de la tienda— y **ninguno la escribe**. No hay mutación de devolución de
+venta. `cancelSale` devuelve la mercadería al inventario, pero no deja
+documento de devolución.
+
+Consecuencia: el ajuste de comisión en contra no puede dispararse nunca, el
+origen `SALE_RETURN` siempre encuentra cero y la columna de devoluciones de los
+informes siempre marca cero. Es una funcionalidad que cuatro módulos ya esperan.
 
 ## Qué siembra, y por qué así
 
@@ -206,6 +260,21 @@ Y una del propio devengo: **el rango de aprobación de comisiones va sobre
 `calculated_at`, no sobre la fecha de la venta.** Aprobar "la primera quincena"
 después de barrer hoy no encuentra nada, aunque las ventas sean de hace tres
 semanas.
+
+## Lo que sí cuadra
+
+Cruzado sobre la tienda sembrada:
+
+| Comprobación | Resultado |
+|---|---|
+| Partida doble | Descuadre **0,00** sobre 306 asientos y 1 407 líneas |
+| Activo = pasivo + resultado | 105 861,50 = 54 849,27 + 51 012,23 |
+| Existencias negativas | Ninguna |
+| Turnos de caja | 78, todos cerrados con su arqueo |
+| Comisión sobre la base | 4,33 % — coherente con la mezcla de 5 % y 8 % menos lo no cobrado |
+| Ventas de contado con comisión | 238 de 238 |
+| Ventas fiadas sin comisión | 22 de 27 — **correcto**: se gana al cobrar, y el abono va a la cuenta del cliente con atribución FIFO |
+| Expediente de quien salió | Dionisio conserva sus 109 comisiones y sus ventas |
 
 ## El reinicio
 

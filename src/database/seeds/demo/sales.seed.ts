@@ -486,6 +486,46 @@ export const seedSales = async (
   // Es lo que hace que la comisión al cobrar tenga algo que calcular: una venta
   // fiada al cuarenta por ciento cobrado comisiona el cuarenta por ciento.
 
+  // ─── Dos ventas a medias ──────────────────────────────────────────────────
+  //
+  // `sale_sellers` se escribe a mano porque **el punto de venta todavía no
+  // pregunta quién vendió**: la atribución normal va por `employee_users`, o sea
+  // por la cuenta que registró la venta. Sin estas dos filas, el reparto por
+  // porcentaje —`allocation_percentage`, que el motor de comisiones sí
+  // implementa— se queda sin un solo caso vivo en toda la demo.
+  //
+  // Sesenta y cuarenta: el que atendió y el que fue a la bodega a bajar el
+  // material. Es la venta grande de la obra, la que se hace entre dos.
+  const shared = await ctx.dataSource.query<{ id: string; number: string }[]>(
+    `SELECT id::text AS id, sale_number AS number
+       FROM sales
+      WHERE store_id = $1 AND credit_amount = 0
+      ORDER BY total DESC
+      LIMIT 2`,
+    [ctx.storeId],
+  );
+
+  const pair = staff.sellers.slice(0, 2);
+  if (shared.length === 2 && pair.length === 2) {
+    for (const sale of shared) {
+      await ctx.dataSource.query(
+        `INSERT INTO sale_sellers
+           (sale_id, employee_id, is_primary, allocation_percentage)
+         SELECT $1, e.id, x.principal, x.parte
+           FROM (VALUES ($2::uuid, true, 60), ($3::uuid, false, 40))
+                AS x(uuid, principal, parte)
+           JOIN employees e ON e.uuid = x.uuid
+         ON CONFLICT DO NOTHING`,
+        [Number(sale.id), pair[0].employeeUuid, pair[1].employeeUuid],
+      );
+    }
+
+    ctx.log(
+      'ventas',
+      `2 ventas a medias entre ${pair[0].name} y ${pair[1].name}, 60/40`,
+    );
+  }
+
   ctx.log(
     'fiado',
     `${credited.length} ventas al crédito por C$ ${creditTotal.toFixed(2)}, cobrado C$ ${collected.toFixed(2)}`,
