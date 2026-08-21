@@ -87,14 +87,16 @@ const enableEveryModule = async (
 };
 
 /**
- * Los métodos de pago.
+ * Los métodos de pago, **solo si faltan**.
  *
- * **Van por repositorio porque no hay servicio que los escriba.** No es una
- * concesión de la siembra: es un hueco real del producto. `createStore` monta
- * tienda, sucursal, plan, módulos y ajustes, pero no métodos de pago, y
- * `CheckoutService` rechaza cualquier venta sin uno — así que una tienda recién
- * vendida desde el console **no puede vender** hasta que alguien los inserte por
- * debajo. Anotado en docs/demo-seed.md para que no se pierda.
+ * Ya los crea `PlatformStoresService.create`, y los crea porque esta siembra
+ * descubrió que no lo hacía: `CheckoutService` rechaza cualquier venta sin un
+ * método de pago, así que una tienda recién vendida desde el console quedaba
+ * inservible hasta que alguien los insertaba a mano en la base.
+ *
+ * Esto se queda por dos razones: sembrar sobre una tienda creada **antes** del
+ * arreglo, y que la siembra no dependa de que el alta siga haciéndolo. En una
+ * tienda nueva no escribe nada.
  */
 const seedPaymentMethods = async (
   dataSource: DataSource,

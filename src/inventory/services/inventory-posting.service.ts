@@ -114,42 +114,6 @@ export class InventoryPostingService {
   }
 
   /**
-   * Carga la existencia con la que un producto entra al catálogo.
-   *
-   * **Entra por el libro, no escribiendo el saldo.** La mercadería que ya
-   * estaba en el estante antes del sistema tiene que dejar su movimiento igual
-   * que cualquier otra, o el inventario arranca con un número que ninguna fila
-   * explica y la primera vez que no cuadre no habrá dónde mirar.
-   *
-   * Va como `ADJUSTMENT_IN` **sin documento de ajuste**, y esa distinción es a
-   * propósito: `inventory_adjustments` modela un conteo —lo que dice el sistema
-   * contra lo que hay— y en una carga inicial no hay nada contra qué comparar.
-   * El ajuste por conteo es otra operación y vive en su propio módulo.
-   */
-  async postOpeningStock(
-    manager: EntityManager,
-    input: PostingInput,
-  ): Promise<void> {
-    const balance = await this.lockBalance(manager, input);
-    const before = Number(balance?.quantity ?? 0);
-    const after = before + input.quantity;
-
-    await this.moveBalance(manager, input, after);
-    await manager.insert(InventoryMovement, {
-      uuid: uuidv4(),
-      storeId: input.storeId,
-      storeBranchId: input.storeBranchId,
-      productVariantId: input.productVariantId,
-      movementType: InventoryMovementType.ADJUSTMENT_IN,
-      quantity: input.quantity,
-      unitCost: input.unitCost,
-      quantityBefore: before,
-      quantityAfter: after,
-      createdBy: input.userId,
-    });
-  }
-
-  /**
    * Asienta la diferencia de un conteo.
    *
    * Recibe la cantidad **contada**, no la diferencia, y saca la diferencia del

@@ -82,6 +82,7 @@ Copia el `accessToken` en los headers del playground como `{ "Authorization": "B
 | `yarn seed:demo` | Siembra la tienda de demostración: un mes de operación completo |
 | `yarn seed:demo:fresh` | La borra y la vuelve a sembrar de cero |
 | `yarn seed:demo:reset` | Solo la borra |
+| `yarn audit:store [nombre]` | Audita el flujo: 37 invariantes que cruzan módulos |
 
 `seed:system` toma las credenciales del entorno y se corre a mano, una vez:
 
@@ -97,7 +98,13 @@ si el correo ya existe, no lo toca. Ver [auth.md](./auth.md#sembrar-el-usuario-d
 de caja, fiado a medio cobrar, compras, gastos, entregas, asistencia, comisiones
 devengadas y 306 asientos contables— y **pasa por los servicios de verdad**, no
 por `INSERT`. Tarda unos cuarenta segundos, se puede repetir sin duplicar nada y
-necesita `seed:system` antes. Ver [demo-seed.md](./demo-seed.md).
+necesita `seed:system` antes.
+
+`audit:store` comprueba que **las cifras de un módulo coincidan con las del de al
+lado**: la bodega contra la cuenta de inventario, la cartera contra cuentas por
+cobrar, el arqueo de cada turno, la partida doble. Sale con código 1 si alguna
+falla, así que sirve en una tubería. Sin argumento audita la tienda demo; con el
+nombre de otra, esa. Ver [demo-seed.md](./demo-seed.md).
 
 ## Añadir un módulo
 

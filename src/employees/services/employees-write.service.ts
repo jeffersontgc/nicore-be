@@ -248,8 +248,10 @@ export class EmployeesWriteService {
 
       let accessNote = '';
       if (isLeaving) {
-        // Se cierran también las vigencias abiertas: un contrato y un plan de
-        // comisiones sin fecha de fin seguirían "vigentes" para siempre.
+        // Se cierran todas las vigencias abiertas —contrato, plan de comisión,
+        // sucursales y sueldo—: sin fecha de fin seguirían "vigentes" para
+        // siempre, y lo que cuelga de ellas también. El sueldo es el que más
+        // duele: la nómina del mes sumaría a quien ya se fue.
         await manager.query(
           `UPDATE employee_contracts
               SET status = $3, end_date = coalesce(end_date, $2::date),
@@ -267,6 +269,17 @@ export class EmployeesWriteService {
           `UPDATE employee_branches
               SET end_date = coalesce(end_date, $2::date)
             WHERE employee_id = $1 AND end_date IS NULL`,
+          [employee.id, effective],
+        );
+        // **El sueldo también se cierra**, y faltaba. Sin fecha de fin la
+        // compensación queda "vigente" para siempre, y la nómina del mes suma a
+        // quien ya no trabaja acá. Peor: el encabezado la calcula sobre todo el
+        // expediente y la pestaña sobre los activos, así que la misma pantalla
+        // enseñaba dos nóminas distintas — 38 500 arriba y 29 000 en la lista.
+        await manager.query(
+          `UPDATE employee_compensation
+              SET effective_to = coalesce(effective_to, $2::date)
+            WHERE employee_id = $1 AND effective_to IS NULL`,
           [employee.id, effective],
         );
 
@@ -656,40 +669,11 @@ export class EmployeesWriteService {
         );
       }
 
-      const [computed]: Row[] = await manager.query(
-        `
-        WITH turno AS (
-          SELECT a.check_in, now() AS salida,
-                 s.break_start_time, s.break_end_time,
-                 s.start_time, s.end_time
-            FROM employee_attendance a
-            LEFT JOIN employee_schedules s
-                   ON s.employee_id = a.employee_id
-                  AND s.day_of_week = extract(dow FROM
-                        (a.check_in AT TIME ZONE $2))::int
-           WHERE a.id = $1
-        )
-        SELECT
-          -- Lo trabajado: el turno menos el descanso que marca su horario.
-          greatest(0, round(
-            extract(epoch FROM (salida - check_in)) / 60
-            - coalesce(extract(epoch FROM (break_end_time - break_start_time))
-                       / 60, 0)
-          ))::int AS trabajado,
-          -- Lo previsto para ese día, para poder decir qué fue extra.
-          coalesce(round(
-            extract(epoch FROM (end_time - start_time)) / 60
-            - coalesce(extract(epoch FROM (break_end_time - break_start_time))
-                       / 60, 0)
-          ), 0)::int AS previsto
-          FROM turno
-        `,
-        [Number(open.id), employee.timezone],
+      const { worked, overtime } = await this.measureShift(
+        manager,
+        Number(open.id),
+        employee.timezone,
       );
-
-      const worked = Number(computed.trabajado);
-      const planned = Number(computed.previsto);
-      const overtime = planned > 0 ? Math.max(0, worked - planned) : 0;
 
       await manager.query(
         `UPDATE employee_attendance
@@ -714,6 +698,66 @@ export class EmployeesWriteService {
   }
 
   /**
+   * Mide una jornada contra el horario de la persona.
+   *
+   * **Compartido entre fichar la salida y corregir a mano, y eso es el punto.**
+   * El cálculo vivía dentro de `checkOut` y `adjustAttendance` no lo hacía: una
+   * jornada corregida se quedaba con `overtime_minutes` en cero y con el
+   * almuerzo contado como trabajado. Las horas extra son lo que se paga, y
+   * "corregir" es una acción que la pantalla ofrece con normalidad —el reloj
+   * falla, alguien se olvida de fichar— así que corregir un día borraba en
+   * silencio la hora extra de ese día.
+   *
+   * Lo trabajado descuenta el descanso que marca el horario; lo extra es lo que
+   * pasa de lo previsto para ese día de la semana. Sin horario no hay previsto,
+   * y entonces no hay hora extra: no habría contra qué compararla.
+   */
+  private async measureShift(
+    manager: EntityManager,
+    attendanceId: number,
+    timezone: string,
+  ): Promise<{ worked: number; overtime: number }> {
+    const [computed]: Row[] = await manager.query(
+      `
+      WITH turno AS (
+        SELECT a.check_in, coalesce(a.check_out, now()) AS salida,
+               s.break_start_time, s.break_end_time,
+               s.start_time, s.end_time
+          FROM employee_attendance a
+          LEFT JOIN employee_schedules s
+                 ON s.employee_id = a.employee_id
+                AND s.day_of_week = extract(dow FROM
+                      (a.check_in AT TIME ZONE $2))::int
+         WHERE a.id = $1
+      )
+      SELECT
+        -- Lo trabajado: el turno menos el descanso que marca su horario.
+        greatest(0, round(
+          extract(epoch FROM (salida - check_in)) / 60
+          - coalesce(extract(epoch FROM (break_end_time - break_start_time))
+                     / 60, 0)
+        ))::int AS trabajado,
+        -- Lo previsto para ese día, para poder decir qué fue extra.
+        coalesce(round(
+          extract(epoch FROM (end_time - start_time)) / 60
+          - coalesce(extract(epoch FROM (break_end_time - break_start_time))
+                     / 60, 0)
+        ), 0)::int AS previsto
+        FROM turno
+      `,
+      [attendanceId, timezone],
+    );
+
+    const worked = Number(computed?.trabajado ?? 0);
+    const planned = Number(computed?.previsto ?? 0);
+
+    return {
+      worked,
+      overtime: planned > 0 ? Math.max(0, worked - planned) : 0,
+    };
+  }
+
+  /**
    * Corrige o registra a mano un día de asistencia.
    *
    * Hace falta porque el reloj falla: alguien se olvida de fichar, o ficha desde
@@ -727,27 +771,25 @@ export class EmployeesWriteService {
     return this.dataSource.transaction(async (manager) => {
       if (input.uuid) {
         const [row]: Row[] = await manager.query(
-          `SELECT a.id::text AS id, a.employee_id::text AS employee_id
+          `SELECT a.id::text AS id, a.employee_id::text AS employee_id,
+                  st.timezone
              FROM employee_attendance a
              JOIN employees e ON e.id = a.employee_id
+             JOIN stores st ON st.id = e.store_id
             WHERE a.uuid = $1 AND e.store_id = ANY($2::bigint[])
             FOR UPDATE OF a`,
           [input.uuid, scope.effectiveStoreIds],
         );
         if (!row) throw new NotFoundException('Ese registro no existe.');
 
+        // Primero se escriben las horas, después se mide: el cálculo lee la
+        // fila, así que medir antes daría la medida de lo que había.
         await manager.query(
           `UPDATE employee_attendance
               SET check_in = coalesce($2::timestamptz, check_in),
                   check_out = coalesce($3::timestamptz, check_out),
                   status = coalesce($4, status),
                   notes = coalesce($5, notes),
-                  worked_minutes = CASE
-                    WHEN coalesce($3::timestamptz, check_out) IS NOT NULL
-                    THEN greatest(0, round(extract(epoch FROM
-                           (coalesce($3::timestamptz, check_out)
-                            - coalesce($2::timestamptz, check_in))) / 60))::int
-                    ELSE worked_minutes END,
                   updated_at = now()
             WHERE id = $1`,
           [
@@ -757,6 +799,17 @@ export class EmployeesWriteService {
             input.status ?? null,
             input.notes?.trim() || null,
           ],
+        );
+
+        const medida = await this.measureShift(
+          manager,
+          Number(row.id),
+          (row.timezone as string) ?? 'UTC',
+        );
+        await manager.query(
+          `UPDATE employee_attendance
+              SET worked_minutes = $2, overtime_minutes = $3 WHERE id = $1`,
+          [Number(row.id), medida.worked, medida.overtime],
         );
 
         return {
@@ -777,16 +830,12 @@ export class EmployeesWriteService {
       );
 
       const uuid = uuidv4();
-      await manager.query(
+      const [inserted]: Row[] = await manager.query(
         `INSERT INTO employee_attendance
            (uuid, employee_id, store_branch_id, check_in, check_out,
             worked_minutes, status, notes)
-         VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz,
-                 CASE WHEN $5::timestamptz IS NOT NULL
-                      THEN greatest(0, round(extract(epoch FROM
-                             ($5::timestamptz - $4::timestamptz)) / 60))::int
-                      ELSE 0 END,
-                 $6, $7)`,
+         VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, 0, $6, $7)
+         RETURNING id::text AS id`,
         [
           uuid,
           employee.id,
@@ -797,6 +846,22 @@ export class EmployeesWriteService {
           input.notes?.trim() || null,
         ],
       );
+
+      // Se mide con el mismo cálculo que la salida fichada: el descanso se
+      // descuenta y lo que pase del horario es hora extra. Antes esto guardaba
+      // la resta cruda y dejaba las extras en cero.
+      if (input.checkOut) {
+        const medida = await this.measureShift(
+          manager,
+          Number(inserted.id),
+          employee.timezone,
+        );
+        await manager.query(
+          `UPDATE employee_attendance
+              SET worked_minutes = $2, overtime_minutes = $3 WHERE id = $1`,
+          [Number(inserted.id), medida.worked, medida.overtime],
+        );
+      }
 
       return {
         status: 'success',

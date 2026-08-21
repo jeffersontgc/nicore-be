@@ -9,8 +9,22 @@ import { DataSource, EntityManager, In } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
+
+/** Una variante con existencia para cargar, ya guardada. */
+interface OpeningLine {
+  variantId: number;
+  /** Para el mensaje de error del asiento: "no queda Martillo 16 oz". */
+  name: string;
+  quantity: number;
+  unitCost?: number;
+}
+import { InventoryAdjustmentItem } from '../../inventory/entities/inventory-adjustment-item.entity';
+import { InventoryAdjustment } from '../../inventory/entities/inventory-adjustment.entity';
 import { InventoryPostingService } from '../../inventory/services/inventory-posting.service';
+import { DocumentSequencesService } from '../../stores/services/document-sequences.service';
 import {
+  DocumentType,
+  InventoryAdjustmentStatus,
   PriceHistoryChangeType,
   ProductStatus,
   ProductType,
@@ -65,6 +79,7 @@ export class ProductsWriteService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly inventory: InventoryPostingService,
+    private readonly sequences: DocumentSequencesService,
   ) {}
 
   // ─── Productos ────────────────────────────────────────────────────────────
@@ -113,16 +128,37 @@ export class ProductsWriteService {
         }),
       );
 
+      const opening: OpeningLine[] = [];
+
       for (const [index, variant] of input.variants.entries()) {
-        await this.writeVariant(manager, ctx, {
+        const saved = await this.writeVariant(manager, ctx, {
           product,
           input: variant,
           userId,
-          branchId,
           // La primera es la variante por defecto. Alguna tiene que serlo: es
           // la que el punto de venta agrega cuando se escanea el producto y no
           // la variante concreta.
           isDefault: index === 0,
+        });
+
+        if ((variant.openingStock ?? 0) > 0) {
+          opening.push({
+            variantId: saved.id,
+            name: saved.name ? `${product.name} ${saved.name}` : product.name,
+            quantity: variant.openingStock as number,
+            unitCost: variant.costPrice,
+          });
+        }
+      }
+
+      // Una sola carga para todo el producto, no una por variante: es un solo
+      // gesto de bodega —"esto es lo que hay"— y merece un solo documento.
+      if (opening.length > 0 && branchId) {
+        await this.postOpeningStock(manager, {
+          storeId: ctx.storeId,
+          branchId,
+          userId,
+          lines: opening,
         });
       }
 
@@ -221,9 +257,26 @@ export class ProductsWriteService {
         product,
         input,
         userId,
-        branchId,
         isDefault: false,
       });
+
+      if ((input.openingStock ?? 0) > 0 && branchId) {
+        await this.postOpeningStock(manager, {
+          storeId: ctx.storeId,
+          branchId,
+          userId,
+          lines: [
+            {
+              variantId: variant.id,
+              name: variant.name
+                ? `${product.name} ${variant.name}`
+                : product.name,
+              quantity: input.openingStock as number,
+              unitCost: input.costPrice,
+            },
+          ],
+        });
+      }
 
       // Con dos o más, el producto pasa a tener variantes de verdad y la
       // pantalla deja de tratarlo como un producto simple.
@@ -469,6 +522,104 @@ export class ProductsWriteService {
    * Recibe el `EntityManager` de quien la llama y no abre transacción propia:
    * una variante guardada cuyo producto se cayó es una fila huérfana.
    */
+  /**
+   * Carga la existencia inicial **como un ajuste de inventario con documento**.
+   *
+   * ## Por qué no basta con mover el saldo
+   *
+   * Antes esto escribía un movimiento `ADJUSTMENT_IN` suelto, sin documento. El
+   * saldo quedaba bien y **la contabilidad no lo veía nunca**: el motor de
+   * asientos barre `inventory_adjustments`, y un movimiento sin ajuste que lo
+   * respalde es invisible para él. Como cada venta sí abona inventario contra el
+   * costo de venta, la cuenta de inventario se hundía en negativo por
+   * exactamente el valor de la carga inicial, y el balance subestimaba el activo
+   * en la misma cifra.
+   *
+   * Lo encontró la tienda de demostración: C$ 19 561 de mercadería en bodega
+   * contra **−176 478** en los libros, con C$ 196 039 de carga inicial de por
+   * medio. Le pasaba a cualquier tienda que cargara su catálogo con existencia y
+   * después activara la contabilidad, que es el orden natural.
+   *
+   * ## Por qué un ajuste y no un asiento propio
+   *
+   * Porque **es** un ajuste: el sistema dice cero y la realidad dice veinticuatro.
+   * El motor ya sabe contabilizarlo —cargo a inventario, abono a la cuenta de
+   * ajustes— y el recorrido ya existe con su numeración y su trazabilidad.
+   * Inventar un origen nuevo habría duplicado el concepto.
+   *
+   * De paso resuelve algo que faltaba: hasta ahora **no había forma de saber
+   * quién cargó la existencia inicial** ni cuándo. Ahora deja su documento `AJ-`
+   * con su motivo, como cualquier otro conteo.
+   */
+  private async postOpeningStock(
+    manager: EntityManager,
+    input: {
+      storeId: number;
+      branchId: number;
+      userId: number;
+      lines: OpeningLine[];
+    },
+  ): Promise<void> {
+    const adjustmentNumber = await this.sequences.next(
+      manager,
+      input.storeId,
+      input.branchId,
+      DocumentType.ADJUSTMENT,
+      'AJ-',
+    );
+
+    const adjustment = await manager.save(
+      manager.create(InventoryAdjustment, {
+        uuid: uuidv4(),
+        storeId: input.storeId,
+        storeBranchId: input.branchId,
+        adjustmentNumber,
+        status: InventoryAdjustmentStatus.POSTED,
+        reason: 'Carga inicial de existencia',
+        createdBy: input.userId,
+        postedBy: input.userId,
+        postedAt: new Date(),
+      }),
+    );
+
+    for (const line of input.lines) {
+      const item = await manager.save(
+        manager.create(InventoryAdjustmentItem, {
+          adjustmentId: adjustment.id,
+          productVariantId: line.variantId,
+          // Se rellenan después del asiento, que es quien conoce el saldo real
+          // que acaba de bloquear.
+          systemQuantity: 0,
+          countedQuantity: line.quantity,
+          differenceQuantity: 0,
+          unitCost: line.unitCost,
+          reason: 'Existencia con la que entra al catálogo',
+        }),
+      );
+
+      // `postCountedAdjustment` y no `postOpeningStock`: recibe la cantidad
+      // **contada** y saca la diferencia del saldo que bloquea, así que dos
+      // cargas simultáneas de la misma variante no se pisan. Y escribe el
+      // movimiento enlazado a su línea, que es lo que le da al asiento de dónde
+      // agarrarse.
+      const moved = await this.inventory.postCountedAdjustment(manager, {
+        storeId: input.storeId,
+        storeBranchId: input.branchId,
+        productVariantId: line.variantId,
+        countedQuantity: line.quantity,
+        unitCost: line.unitCost,
+        userId: input.userId,
+        productName: line.name,
+        adjustmentItemId: item.id,
+      });
+
+      await manager.update(InventoryAdjustmentItem, item.id, {
+        systemQuantity: moved.before,
+        differenceQuantity: moved.difference,
+      });
+    }
+  }
+
   private async writeVariant(
     manager: EntityManager,
     ctx: StoreContext,
@@ -476,11 +627,10 @@ export class ProductsWriteService {
       product: Product;
       input: ProductVariantInput;
       userId: number;
-      branchId: number | null;
       isDefault: boolean;
     },
   ): Promise<ProductVariant> {
-    const { product, input, userId, branchId, isDefault } = args;
+    const { product, input, userId, isDefault } = args;
 
     const sku =
       input.sku?.trim().toUpperCase() ??
@@ -538,18 +688,6 @@ export class ProductsWriteService {
         barcode: value,
         label: code.label?.trim(),
         isPrimary: index === 0,
-      });
-    }
-
-    if ((input.openingStock ?? 0) > 0 && branchId) {
-      await this.inventory.postOpeningStock(manager, {
-        storeId: ctx.storeId,
-        storeBranchId: branchId,
-        productVariantId: variant.id,
-        quantity: input.openingStock as number,
-        unitCost: input.costPrice,
-        userId,
-        productName: product.name,
       });
     }
 

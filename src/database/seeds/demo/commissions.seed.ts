@@ -148,8 +148,13 @@ export const seedCommissions = async (
 
   // ─── El devengo ───────────────────────────────────────────────────────────
 
+  // **Se barre hasta anteayer, no hasta hoy, y es a propósito.** Una tienda de
+  // demostración donde todo está siempre calculado nunca enseña el aviso
+  // principal del módulo —"hay comisión ganada que nadie ha calculado"—, que es
+  // lo primero que la pantalla tiene que decir. Dejar dos días sin barrer es
+  // además lo normal: el devengo se corre cada tanto, no después de cada venta.
   const from = daysAgo(ctx.timezone, 35);
-  const to = daysAgo(ctx.timezone, 0);
+  const to = daysAgo(ctx.timezone, 2);
 
   const outcome = await engine.accrue(
     ctx.scope,
@@ -179,6 +184,8 @@ export const seedCommissions = async (
     // ventas sean de hace tres semanas. Es coherente —una comisión se aprueba
     // cuando se calculó— y hay que saberlo para no buscar el error en otro sitio.
     const day = daysAgo(ctx.timezone, 0);
+    // El barrido se acaba de correr, así que lo devengado lleva la fecha de hoy
+    // aunque cubra ventas de hace tres semanas.
 
     try {
       await settlements.approve(

@@ -21,9 +21,11 @@ import { Plan } from '../../subscriptions/entities/plan.entity';
 import { StoreSubscription } from '../../subscriptions/entities/store-subscription.entity';
 import { StoreModule as StoreModuleEntity } from '../../subscriptions/entities/store-module.entity';
 import { BusinessTypeModule } from '../../subscriptions/entities/business-type-module.entity';
+import { PaymentMethod } from '../../sales/entities/payment-method.entity';
 import { SuccessResponse } from '../../utils/models/success';
 import {
   AuditAction,
+  PaymentMethodType,
   StoreStatus,
   SubscriptionStatus,
   UserStatus,
@@ -407,6 +409,8 @@ export class PlatformStoresService {
         createdByUserId,
       );
 
+      await this.seedPaymentMethods(manager, store.id);
+
       await this.audit.record(
         {
           action: AuditAction.CREATE,
@@ -476,6 +480,77 @@ export class PlatformStoresService {
    * vendieron no deberían estrenarlo solas. Lo que se le vendió a cada tienda
    * queda escrito en su fila (docs/plans-and-billing.md, sección 9).
    */
+  /**
+   * Los métodos de pago con los que la tienda puede cobrar desde el primer día.
+   *
+   * **Sin esto la tienda no puede vender.** `CheckoutService` rechaza cualquier
+   * venta sin un método de pago, y no había ni servicio ni mutación ni pantalla
+   * que los creara: una tienda recién dada de alta desde el console quedaba
+   * inservible hasta que alguien los insertaba por debajo en la base. Lo
+   * descubrió la siembra de la tienda de demostración, que tuvo que hacer
+   * exactamente eso.
+   *
+   * Van acá y no en una migración por lo mismo que los módulos y los ajustes:
+   * son datos **de una tienda**, no del esquema.
+   *
+   * Los tres son los que se usan en Nicaragua. `allowsChange` solo en efectivo:
+   * dar cambio de una transferencia no es dar cambio, es devolver plata que
+   * nunca entró a la gaveta. `requiresReference` en los otros dos porque un
+   * cobro con tarjeta o una transferencia sin número no se puede conciliar
+   * después con el estado de cuenta.
+   */
+  private async seedPaymentMethods(
+    manager: EntityManager,
+    storeId: number,
+  ): Promise<void> {
+    const repo = manager.getRepository(PaymentMethod);
+
+    const plantilla: Array<{
+      code: string;
+      name: string;
+      type: PaymentMethodType;
+      allowsChange: boolean;
+      requiresReference: boolean;
+    }> = [
+      {
+        code: 'EFECTIVO',
+        name: 'Efectivo',
+        type: PaymentMethodType.CASH,
+        allowsChange: true,
+        requiresReference: false,
+      },
+      {
+        code: 'TARJETA',
+        name: 'Tarjeta',
+        type: PaymentMethodType.CARD,
+        allowsChange: false,
+        requiresReference: true,
+      },
+      {
+        code: 'TRANSFER',
+        name: 'Transferencia',
+        type: PaymentMethodType.BANK_TRANSFER,
+        allowsChange: false,
+        requiresReference: true,
+      },
+    ];
+
+    await repo.save(
+      plantilla.map((fila) =>
+        repo.create({
+          uuid: uuidv4(),
+          storeId,
+          code: fila.code,
+          name: fila.name,
+          type: fila.type,
+          allowsChange: fila.allowsChange,
+          requiresReference: fila.requiresReference,
+          isActive: true,
+        }),
+      ),
+    );
+  }
+
   private async seedModulesFromBusinessType(
     manager: EntityManager,
     storeId: number,

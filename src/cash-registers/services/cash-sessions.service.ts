@@ -331,12 +331,7 @@ export class CashSessionsService {
 
     return this.dataSource.transaction(async (manager) => {
       if (input.movementType === CashMovementType.WITHDRAWAL) {
-        const { expected } = await this.sumMovements(manager, session.id);
-        if (input.amount > expected) {
-          throw new BadRequestException(
-            `No se puede sacar más de lo que hay: en la gaveta debería haber ${this.formatCordobas(expected)}.`,
-          );
-        }
+        await this.assertDrawerHas(manager, session.id, input.amount);
       }
 
       return manager.save(
@@ -511,6 +506,33 @@ export class CashSessionsService {
    * `ADJUSTMENT` se guarda con su signo. `CLOSING` no cuenta: es el asiento de
    * la diferencia, no dinero que se movió.
    */
+  /**
+   * Comprueba que en la gaveta haya lo que se quiere sacar.
+   *
+   * Público y no una comprobación privada del retiro porque **hay dos formas de
+   * sacar efectivo**: el retiro del dueño y la devolución a un cliente. La regla
+   * es la misma —de una gaveta no sale más de lo que tiene— y tenerla en un solo
+   * sitio es lo que evita que la segunda se olvide. Se olvidó: la devolución de
+   * venta nació sin ella y la prueba la pilló entregando 2 108 córdobas de un
+   * fondo de 1 000.
+   *
+   * Recibe el `manager` para correr **dentro** de la transacción de quien
+   * pregunta: comprobar fuera y escribir después deja hueco para que otra
+   * petición saque el mismo dinero en el medio.
+   */
+  async assertDrawerHas(
+    manager: EntityManager,
+    sessionId: number,
+    amount: number,
+  ): Promise<void> {
+    const { expected } = await this.sumMovements(manager, sessionId);
+    if (amount > expected) {
+      throw new BadRequestException(
+        `No se puede sacar más de lo que hay: en la gaveta debería haber ${this.formatCordobas(expected)}.`,
+      );
+    }
+  }
+
   private async sumMovements(
     manager: EntityManager,
     sessionId: number,

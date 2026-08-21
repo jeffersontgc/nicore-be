@@ -29,16 +29,21 @@ import { TenantScope } from '../../../common/tenant/tenant-scope';
  *
  * ## Lo que esto sí escribe a mano
  *
- * Dos cosas, y las dos por la misma razón: no hay servicio que las escriba.
+ * Tres cosas, y ninguna por comodidad.
  *
- * - **Los métodos de pago.** `platform-stores.create` monta tienda, sucursal,
- *   plan, módulos y ajustes, pero no los métodos de pago, y **sin métodos de
- *   pago no se puede cerrar una venta**. Una tienda recién creada desde el
- *   console no puede vender hasta que alguien los inserte por debajo. Está
- *   anotado en `docs/demo-seed.md`.
+ * - **Las fechas.** Los servicios sellan con `CURRENT_TIMESTAMP`, que es lo
+ *   correcto en producción y deja una demo con trescientas operaciones del mismo
+ *   minuto. Después de crear cada venta se mueve su instante al día que le toca,
+ *   y con él sus pagos, su movimiento de caja, su cargo al fiado y su movimiento
+ *   de inventario: las seis tablas juntas o ninguna.
  * - **`sale_sellers`.** El punto de venta todavía no reparte una venta entre
  *   varios vendedores; la atribución va por `employee_users`. Se escribe a mano
- *   en una venta para que el reparto por porcentaje tenga un caso vivo.
+ *   en dos ventas para que el reparto por porcentaje tenga un caso vivo.
+ * - **Los métodos de pago, solo si faltan.** Ya los crea
+ *   `PlatformStoresService.create` —lo arregló esta misma siembra, que descubrió
+ *   que una tienda recién dada de alta no podía vender— así que en una tienda
+ *   nueva esto no escribe nada. Se conserva para poder sembrar sobre una tienda
+ *   creada antes del arreglo.
  */
 export interface DemoContext {
   app: INestApplicationContext;

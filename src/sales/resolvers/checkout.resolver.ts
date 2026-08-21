@@ -9,8 +9,10 @@ import { TenantGuard } from '../../common/tenant/tenant.guard';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { SuccessResponse } from '../../utils/models/success';
 import { CancelSaleInput, CreateSaleInput } from '../dto/create-sale.input';
+import { CreateSaleReturnInput } from '../dto/sale-return.input';
 import { SaleReceipt } from '../models/sale-receipt';
 import { CheckoutService } from '../services/checkout.service';
+import { SaleReturnsService } from '../services/sale-returns.service';
 
 /**
  * Las mutaciones del punto de venta.
@@ -26,7 +28,10 @@ import { CheckoutService } from '../services/checkout.service';
 @Resolver(() => SaleReceipt)
 @UseGuards(GqlAuthGuard, TenantGuard)
 export class CheckoutResolver {
-  constructor(private readonly checkout: CheckoutService) {}
+  constructor(
+    private readonly checkout: CheckoutService,
+    private readonly returns: SaleReturnsService,
+  ) {}
 
   /**
    * Cobra una venta.
@@ -78,5 +83,26 @@ export class CheckoutResolver {
   ): Promise<SuccessResponse> {
     const anulada = await this.checkout.cancelSale(scope, user.id, input);
     return { status: 'ok', uuid: anulada, message: 'Venta anulada' };
+  }
+
+  /**
+   * Devuelve mercadería de una venta ya cobrada, entera o en parte.
+   *
+   * Distinto de `cancelSale`, y por eso son dos mutaciones: anular deshace la
+   * venta del turno en curso como si no hubiera pasado; devolver es un hecho
+   * nuevo sobre una venta que sigue existiendo, con su nota de crédito. La
+   * primera solo sirve el mismo día; esta, cuando el cliente vuelve el jueves.
+   *
+   * Lleva `TenantGuard` y no `StoreOwnerGuard` por lo mismo que cobrar: quien
+   * atiende el mostrador es quien recibe la devolución, y el dueño no está la
+   * mitad del día.
+   */
+  @Mutation(() => SuccessResponse)
+  createSaleReturn(
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @Args('input') input: CreateSaleReturnInput,
+  ): Promise<SuccessResponse> {
+    return this.returns.create(scope, user.id, input);
   }
 }

@@ -23,7 +23,7 @@
 | [exchange-rates.md](./exchange-rates.md) | Monedas, tasas de cambio con histórico y resolución por fecha |
 | [realtime.md](./realtime.md) | WebSockets: handshake, salas y eventos |
 | [environment.md](./environment.md) | Variables de entorno, validación Joi y cómo se consumen |
-| [demo-seed.md](./demo-seed.md) | Tienda de demostración: qué siembra, por qué va contra los servicios y qué enseñó de los guards |
+| [demo-seed.md](./demo-seed.md) | Tienda de demostración y auditoría del flujo: qué siembra, los cuatro fallos que encontró y las 37 invariantes que cruzan módulos |
 | [development.md](./development.md) | Puesta en marcha, Docker, comandos y flujo de trabajo |
 
 ## Por dónde empezar

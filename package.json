@@ -26,7 +26,8 @@
     "seed:system": "ts-node -r tsconfig-paths/register src/database/seeds/system-user.seed.ts",
     "seed:demo": "ts-node -r tsconfig-paths/register src/database/seeds/demo/run.ts",
     "seed:demo:fresh": "ts-node -r tsconfig-paths/register src/database/seeds/demo/run.ts --fresh",
-    "seed:demo:reset": "ts-node -r tsconfig-paths/register src/database/seeds/demo/reset.ts"
+    "seed:demo:reset": "ts-node -r tsconfig-paths/register src/database/seeds/demo/reset.ts",
+    "audit:store": "ts-node -r tsconfig-paths/register src/database/seeds/demo/audit.ts"
   },
   "dependencies": {
     "@apollo/server": "^5.5.1",

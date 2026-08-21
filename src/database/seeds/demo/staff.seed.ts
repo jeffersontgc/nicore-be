@@ -192,6 +192,13 @@ export const seedStaff = async (ctx: DemoContext): Promise<StaffIndex> => {
           hireDate,
           positionUuid: positionByName.get(person.position),
           branchUuids: [ctx.branchUuid],
+          // La dirección y a quién avisar: es lo que hace falta el día que pasa
+          // algo, y la ficha existe en buena parte para eso.
+          ...('address' in person && { address: person.address }),
+          ...('emergencyContactName' in person && {
+            emergencyContactName: person.emergencyContactName,
+            emergencyContactPhone: person.emergencyContactPhone,
+          }),
         },
         ctx.ownerUserId,
       );

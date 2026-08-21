@@ -107,6 +107,9 @@ export const STAFF = [
     salary: 12000,
     allowance: 1500,
     commissionPlan: 'MOSTRADOR',
+    address: 'Barrio Monseñor Lezcano, de la iglesia dos cuadras al sur',
+    emergencyContactName: 'María Rugama',
+    emergencyContactPhone: '88110011',
   },
   {
     key: 'bayardo',

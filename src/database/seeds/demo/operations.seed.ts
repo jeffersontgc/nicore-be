@@ -19,6 +19,9 @@ import {
   requireUuid,
 } from './context';
 
+/** El dia del turno que nadie cerro. Lo comparten el bucle y la excepcion. */
+const STALE_SHIFT_DAYS_AGO = 2;
+
 /**
  * Lo que pasa alrededor del mostrador: gastos, entregas, asistencia y permisos.
  *
@@ -391,6 +394,12 @@ export const seedAttendance = async (
       const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
       if (weekday === 0) continue;
 
+      // A Carla se le deja libre el dia del turno sin cerrar. Si el bucle le crea
+      // la jornada cerrada de ese dia, la que se abre despues choca con el
+      // indice de turno unico y acaba actualizando la cerrada: la demo decia
+      // tener un turno abierto y no lo tenia.
+      if (member.key === 'carla' && back === STALE_SHIFT_DAYS_AGO) continue;
+
       // Una de cada quince no viene, y una de cada ocho llega tarde. Un mes
       // perfecto hace que las columnas de tarde y ausencias no digan nada.
       const roll = random();
@@ -419,7 +428,11 @@ export const seedAttendance = async (
     await employees.adjustAttendance(ctx.scope, {
       storeUuid: ctx.storeUuid,
       employeeUuid: carla.employeeUuid,
-      checkIn: instantAt(ctx.timezone, daysAgo(ctx.timezone, 2), '07:55:00'),
+      checkIn: instantAt(
+        ctx.timezone,
+        daysAgo(ctx.timezone, STALE_SHIFT_DAYS_AGO),
+        '07:55:00',
+      ),
     });
     shifts += 1;
   }

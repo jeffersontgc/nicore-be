@@ -26,6 +26,7 @@ import { StoresModule } from '../stores/stores.module';
 import { CheckoutResolver } from './resolvers/checkout.resolver';
 import { SalesResolver } from './resolvers/sales.resolver';
 import { CheckoutService } from './services/checkout.service';
+import { SaleReturnsService } from './services/sale-returns.service';
 import { SalesService } from './services/sales.service';
 
 /**
@@ -64,7 +65,13 @@ import { SalesService } from './services/sales.service';
     CustomersModule,
     CashRegistersModule,
   ],
-  providers: [SalesService, CheckoutService, SalesResolver, CheckoutResolver],
-  exports: [TypeOrmModule, SalesService, CheckoutService],
+  providers: [
+    SalesService,
+    CheckoutService,
+    SaleReturnsService,
+    SalesResolver,
+    CheckoutResolver,
+  ],
+  exports: [TypeOrmModule, SalesService, CheckoutService, SaleReturnsService],
 })
 export class SalesModule {}

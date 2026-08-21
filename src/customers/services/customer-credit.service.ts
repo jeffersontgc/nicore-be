@@ -239,6 +239,8 @@ export class CustomerCreditService {
       amount: number;
       saleId: number;
       userId: number;
+      /** Por qué baja. Sin él se asume que la venta se anuló. */
+      notes?: string;
     },
   ): Promise<void> {
     const balanceAfter = input.account.currentBalance - input.amount;
@@ -252,7 +254,7 @@ export class CustomerCreditService {
         transactionType: CreditTransactionType.REVERSAL,
         amount: input.amount,
         balanceAfter,
-        notes: 'Venta anulada',
+        notes: input.notes ?? 'Venta anulada',
         createdBy: input.userId,
       }),
     );

@@ -13,6 +13,7 @@ import { ProductVariantTax } from './entities/product-variant-tax.entity';
 import { Tax } from './entities/tax.entity';
 import { Unit } from './entities/unit.entity';
 import { InventoryModule } from '../inventory/inventory.module';
+import { StoresModule } from '../stores/stores.module';
 import { CatalogWriteResolver } from './resolvers/catalog-write.resolver';
 import { ProductsResolver } from './resolvers/products.resolver';
 import { CatalogSetupService } from './services/catalog-setup.service';
@@ -36,6 +37,9 @@ import { ProductsWriteService } from './services/products-write.service';
 @Module({
   imports: [
     InventoryModule,
+    // Por la numeración: la carga inicial de existencia deja su documento de
+    // ajuste, y ese documento lleva número de serie como cualquier otro.
+    StoresModule,
     TypeOrmModule.forFeature([
       Category,
       Brand,

@@ -69,55 +69,111 @@ gana el más específico.
 | Bayardo (40 %) | 1 716,87 | 85,84 | 5 % |
 | Bayardo (40 %) | 980,87 | 78,47 | 8 % |
 
-## Tres huecos del producto que la siembra dejó a la vista
+## Cuatro huecos del producto que la siembra encontró — y se arreglaron
 
 Sembrar contra los servicios de verdad, y después cruzar las cifras entre
-módulos, encontró tres cosas que no son fallos de la siembra. Ninguna rompe nada
-hoy; las tres se arreglan.
+módulos, encontró cuatro cosas que no eran fallos de la siembra sino del
+producto. Las cuatro están corregidas.
 
-### 1. Una tienda recién creada no puede vender
+### 1. Una tienda recién creada no podía vender
 
-`PlatformStoresService.create` monta tienda, sucursal, ajustes, suscripción,
-módulos y el usuario dueño — pero **no crea métodos de pago**, y
-`CheckoutService` rechaza cualquier venta sin uno. No hay servicio, mutación ni
-pantalla que los cree: hay que insertarlos por debajo, que es lo que hace la
-siembra.
+`PlatformStoresService.create` montaba tienda, sucursal, ajustes, suscripción,
+módulos y dueño — pero **no creaba métodos de pago**, y `CheckoutService` rechaza
+cualquier venta sin uno. No había servicio, mutación ni pantalla que los creara:
+una tienda recién vendida desde el console quedaba inservible hasta que alguien
+los insertaba a mano en la base.
 
-Dos arreglos posibles, y es decisión de producto: sembrarlos en `create` —como se
-siembran los módulos y las secuencias— o una pantalla de configuración.
+Ahora `create` los siembra —efectivo, tarjeta y transferencia— junto con los
+módulos y los ajustes, que es donde correspondía: son datos de una tienda, no del
+esquema.
 
-### 2. La existencia inicial nunca entra a los libros
+### 2. La existencia inicial no entraba a los libros
 
-**El más serio de los tres.** Con la demo sembrada, el almacén tiene C$ 19 561 al
-costo y la cuenta de inventario de los libros marca **−176 478**. La diferencia
-son exactamente los C$ 196 039 de existencia inicial del catálogo.
+**El más serio.** El almacén tenía C$ 19 561 al costo y la cuenta de inventario
+marcaba **−176 478**: la diferencia eran exactamente los C$ 196 039 de existencia
+inicial del catálogo.
 
-El motivo: `createProduct` con `openingStock` escribe movimientos
-`ADJUSTMENT_IN` **sin documento de ajuste**, y el origen `INVENTORY_ADJUSTMENT`
-del motor lee `inventory_adjustments`. La entrada es invisible para la
-contabilidad, mientras cada venta sí abona inventario contra el costo de venta.
-El resultado es una cuenta de inventario que se hunde en negativo y un balance
-que subestima el activo por el valor del inventario cargado.
+`createProduct` con `openingStock` escribía movimientos `ADJUSTMENT_IN` **sin
+documento de ajuste**, y el origen `INVENTORY_ADJUSTMENT` del motor lee
+`inventory_adjustments`. La entrada era invisible para la contabilidad mientras
+cada venta sí abonaba inventario contra el costo. Le pasaba a cualquier tienda
+que cargara su catálogo con existencia y después activara la contabilidad, que es
+el orden natural.
 
-Le pasa a **cualquier tienda** que cargue su catálogo con existencia inicial y
-después active la contabilidad — que es el orden natural.
+Ahora la carga inicial **es un ajuste de inventario con su documento** `AJ-`, su
+motivo y su numeración, y el motor la contabiliza como cualquier otro conteo
+—cargo a inventario, abono a la cuenta de ajustes—. Se reutilizó el recorrido que
+ya existía en vez de inventar un origen nuevo: la carga inicial *es* un ajuste,
+el sistema dice cero y la realidad dice veinticuatro. De paso resolvió algo que
+faltaba: hasta ahora no había forma de saber quién cargó esa existencia.
 
-El arreglo limpio es que `createProduct` cree un `inventory_adjustments` de
-apertura: el movimiento ya existe, lo que le falta es su documento. De paso le
-daría trazabilidad, que hoy no tiene — no hay forma de saber quién cargó esos
-196 mil.
+Con la demo sembrada, bodega y libros dan **20 786,00 los dos**.
 
-### 3. Nadie puede devolver una venta
+### 3. Nadie podía devolver una venta
 
-Cinco servicios **leen** `sale_returns` —el origen `SALE_RETURN` del motor
+Cinco servicios **leían** `sale_returns` —el origen `SALE_RETURN` del motor
 contable, el descuento de comisión por devolución, las vistas de comisiones y los
-informes de la tienda— y **ninguno la escribe**. No hay mutación de devolución de
-venta. `cancelSale` devuelve la mercadería al inventario, pero no deja
-documento de devolución.
+informes— y **ninguno la escribía**. El ajuste de comisión en contra no podía
+dispararse nunca y la columna de devoluciones siempre marcaba cero.
 
-Consecuencia: el ajuste de comisión en contra no puede dispararse nunca, el
-origen `SALE_RETURN` siempre encuentra cero y la columna de devoluciones de los
-informes siempre marca cero. Es una funcionalidad que cuatro módulos ya esperan.
+Se implementó `createSaleReturn`, con las cuatro decisiones que el caso pedía:
+
+- **Se devuelve una línea de la venta, no una variante.** El mismo martillo puede
+  estar en dos líneas a precios distintos y con la variante no habría forma de
+  saber a qué precio vuelve.
+- **El importe se prorratea de la línea original.** Recalcular con el precio de
+  hoy devolvería una cifra que el cliente no pagó.
+- **Primero baja la deuda, después sale la plata.** Entregarle efectivo a quien
+  todavía debe sería pagarle por algo que no pagó.
+- **Devolver efectivo exige caja abierta** y no puede pasar del saldo de la
+  gaveta. Ver el punto 4.
+
+Devolver no es anular: `cancelSale` deshace la venta del turno en curso como si
+no hubiera pasado; devolver es un hecho nuevo sobre una venta que sigue
+existiendo, con su nota de crédito `NC-`. Por eso son dos mutaciones.
+
+### 4. La devolución en efectivo podía vaciar la gaveta
+
+Este lo encontró la prueba de la propia devolución, sobre código recién escrito:
+`registerMovement` frena un retiro por encima del saldo —«no se puede sacar más
+de lo que hay»— y la devolución nació **sin ese guard**, entregando 2 108
+córdobas de un fondo de 1 000.
+
+La regla se extrajo a `CashSessionsService.assertDrawerHas` y ahora la usan los
+dos caminos. Es de quien es: hay dos formas de sacar efectivo de una gaveta, y
+tenerla en un solo sitio es lo que evita que la segunda se olvide.
+
+## La auditoría del flujo
+
+```bash
+yarn audit:store                            # la tienda demo
+yarn audit:store "Ferretería El Martillo"   # cualquier otra
+```
+
+Comprueba **38 invariantes que cruzan módulos**: no que cada servicio responda,
+sino que las cifras de uno coincidan con las del de al lado. Un módulo puede
+estar perfecto por dentro y contradecir al vecino, y eso es lo que un dueño
+descubre el día que cierra el mes.
+
+Once áreas: contabilidad, inventario, caja, ventas, fiado, devoluciones,
+comisiones, compras, gastos, personal, documentos y «la tienda puede operar».
+
+Las que más valor tienen:
+
+| Invariante | Qué caza |
+|---|---|
+| La bodega coincide con la cuenta de inventario | El hueco número 2 de arriba |
+| El saldo de cada variante es la suma de sus movimientos | Un saldo tocado sin dejar movimiento |
+| La cartera coincide con cuentas por cobrar | Fiado y libros discrepando |
+| Cada devolución tiene su asiento | El hueco número 3 |
+| Ningún documento se contabilizó dos veces | Un barrido perdiendo la idempotencia |
+| Ningún asiento quedó con número provisional | Un `TMP-` que no se resolvió |
+| A quien salió se le desactivó la membresía | Un despedido que sigue pudiendo vender |
+
+Una de ellas acusó al código de un fallo que no tenía: miraba `users.status`
+cuando lo que bloquea la entrada es `users_tenants.status`. Y tiene que ser así
+—quien trabaja en dos tiendas y sale de una no puede quedar fuera de la otra— así
+que la equivocada era la comprobación, no el código.
 
 ## Qué siembra, y por qué así
 
