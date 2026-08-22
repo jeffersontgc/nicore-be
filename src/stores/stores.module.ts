@@ -19,6 +19,7 @@ import { StoresResolver } from './resolvers/stores.resolver';
 import { BranchesService } from './services/branches.service';
 import { DocumentSequencesService } from './services/document-sequences.service';
 import { PlatformStoresService } from './services/platform-stores.service';
+import { StoreCatalogsViewsService } from './services/store-catalogs-views.service';
 import { StoreConfigService } from './services/store-config.service';
 import { StoresService } from './services/stores.service';
 
@@ -57,6 +58,7 @@ import { StoresService } from './services/stores.service';
   providers: [
     StoresService,
     StoreConfigService,
+    StoreCatalogsViewsService,
     BranchesService,
     StoresResolver,
     PlatformStoresService,

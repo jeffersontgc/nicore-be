@@ -1,12 +1,15 @@
 import { Field, Float, InputType } from '@nestjs/graphql';
 import {
   IsBoolean,
+  IsEnum,
   IsNumber,
   IsOptional,
   IsUUID,
   Max,
   Min,
 } from 'class-validator';
+
+import { PosTemplate } from '../../utils/enums';
 
 /**
  * Los ajustes de operación de la tienda.
@@ -59,4 +62,29 @@ export class UpdateStoreSettingsInput {
   @IsBoolean()
   @Field(() => Boolean, { nullable: true })
   commissionEnabled?: boolean;
+
+  /**
+   * El impuesto que se le pone a un producto nuevo si no se le declara ninguno.
+   *
+   * Vale la pena tenerlo: una ferretería que traslada IVA no quiere elegirlo en
+   * cada alta, y olvidarlo no se nota hasta que se cobra de menos. Mandar
+   * `null` lo quita.
+   */
+  @IsOptional()
+  @IsUUID()
+  @Field(() => String, { nullable: true })
+  defaultTaxUuid?: string | null;
+
+  /**
+   * La disposición del punto de venta.
+   *
+   * Va validado contra el enum y no como texto libre: la columna es `varchar`
+   * para no tener que migrar al añadir una plantilla, y sin esta comprobación
+   * cualquier cadena quedaría guardada y el mostrador caería a la de siempre
+   * sin que nadie supiera por qué.
+   */
+  @IsOptional()
+  @IsEnum(PosTemplate)
+  @Field(() => PosTemplate, { nullable: true })
+  selectedTemplate?: PosTemplate;
 }

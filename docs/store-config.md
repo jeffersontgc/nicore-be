@@ -7,15 +7,16 @@ si se comisiona quedaban como los dejó el alta que hace Nicore, y corregir un
 teléfono mal escrito pasaba por pedir que lo tocaran en la base. Un negocio que
 se muda de local o que decide dejar de fiar no puede depender de eso.
 
-## Tres grupos, y el corte no es estético
+## Cuatro grupos, y el corte no es estético
 
 | Grupo | Quién lo cambia | Por qué |
 |---|---|---|
 | Datos del negocio: nombre, razón social, RUC, correo, teléfono, dirección | El dueño | Los tiene mal escritos quien los escribió; nada de lo ya registrado depende de ellos |
 | Operación: fiado, límite, comisiones, existencia negativa | El dueño | Es la decisión de cómo se vende, y cambia de aquí en adelante |
+| La plantilla del punto de venta | El dueño | Es presentación pura: no cambia qué se puede hacer ni cómo se calcula nada |
 | Zona horaria, moneda, cobra impuesto | **Nicore** | **Reinterpretan el pasado**, no solo el futuro |
 
-El tercer grupo es el que importa entender. La zona horaria es con la que se
+El último grupo es el que importa entender. La zona horaria es con la que se
 agrupan los días en todos los informes: moverla en una tienda con 265 ventas
 reagrupa días ya cerrados y puede mover ventas de un mes a otro. Apagar el
 impuesto cambia cómo se leen totales ya cobrados. No es que el dueño no tenga
@@ -24,7 +25,7 @@ Nicore. La pantalla los enseña —con candado y con la cuenta de ventas que hay
 detrás— porque un «esto no se puede cambiar» sin decir cuánta historia hay se
 lee como un capricho.
 
-`UpdateStoreSettingsInput` **no declara esos tres campos** aunque vivan en la
+`UpdateStoreSettingsInput` **no declara esos tres campos** —zona horaria, moneda e impuesto— aunque vivan en la
 misma tabla. Dejarlos fuera del input es el candado: un `if` en el servicio se
 puede quitar de un descuido, un campo que no existe en el esquema no se manda.
 
@@ -128,3 +129,28 @@ expediente, que es lo que rompe las comisiones.
 La contraseña la pone el dueño y la entrega a mano. No hay invitación por correo
 a propósito: en una ferretería de barrio el vendedor no tiene correo propio, y
 atar el alta a uno la hacía imposible.
+
+## La plantilla del punto de venta
+
+`store_settings.selected_template` guarda cuál de las seis disposiciones usa el
+mostrador: `default_template` o `template_1` … `template_5`.
+
+Es **presentación pura** —no cambia qué se puede hacer ni cómo se calcula nada—
+y por eso vive junto a las demás preferencias y no en una tabla propia. La
+columna es `varchar` y no un enum de Postgres a propósito: añadir una plantilla
+es entonces un despliegue del frontend y no una migración con `ALTER TYPE`. La
+validación de que el valor es uno de los conocidos la hace la API con
+`@IsEnum(PosTemplate)`, y el frontend cae a la de siempre ante un valor que no
+reconoce, para que el mostrador nunca abra en blanco.
+
+Los miembros del enum van en minúscula —contra la costumbre del resto de
+`enums.ts`— porque **GraphQL expone la clave, no el valor**: con
+`TEMPLATE_3 = 'template_3'` la API hablaría `TEMPLATE_3` y la base `template_3`,
+dos vocabularios para lo mismo.
+
+La lee `posTemplate(storeUuid)`, una consulta de un solo campo **sin
+`StoreOwnerGuard`**: quien la necesita es el mostrador, y ahí quien está parado
+es un vendedor. Pedirle la configuración entera —que además no puede leer— sería
+cargar veinte campos para usar uno.
+
+Ver [post-webapp/docs/pos-templates.md](../../post-webapp/docs/pos-templates.md).

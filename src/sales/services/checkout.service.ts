@@ -917,9 +917,15 @@ export class CheckoutService {
     if (!input.payments?.length) return [];
 
     const rows = await this.dataSource.query<
-      Array<{ id: string; uuid: string; type: PaymentMethodType }>
+      Array<{
+        id: string;
+        uuid: string;
+        name: string;
+        type: PaymentMethodType;
+        requires_reference: boolean;
+      }>
     >(
-      `SELECT id, uuid, type FROM payment_methods
+      `SELECT id, uuid, name, type, requires_reference FROM payment_methods
         WHERE store_id = $1 AND is_active = true AND uuid = ANY($2::uuid[])`,
       [ctx.storeId, input.payments.map((p) => p.paymentMethodUuid)],
     );
@@ -932,11 +938,25 @@ export class CheckoutService {
           `La forma de pago ${p.paymentMethodUuid} no existe o está desactivada.`,
         );
       }
+
+      // La forma de pago decide si hace falta el número de la operación.
+      //
+      // La columna estaba desde el diagrama original y no la leía nadie: se
+      // podía cobrar una transferencia sin número y después no había con qué
+      // buscarla en el estado del banco. Quien conciba una forma de pago sin
+      // rastro la deja en `false` y no pasa nada.
+      const reference = p.reference?.trim();
+      if (method.requires_reference && !reference) {
+        throw new BadRequestException(
+          `${method.name} necesita el número de la operación para poder encontrarla después.`,
+        );
+      }
+
       return {
         id: Number(method.id),
         type: method.type,
         amount: money(p.amount),
-        reference: p.reference,
+        reference,
       };
     });
   }

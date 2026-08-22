@@ -1,3 +1,4 @@
+import { AuditModule } from '../audit/audit.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PaymentMethod } from './entities/payment-method.entity';
@@ -24,6 +25,8 @@ import { CustomersModule } from '../customers/customers.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { StoresModule } from '../stores/stores.module';
 import { CheckoutResolver } from './resolvers/checkout.resolver';
+import { PaymentMethodsResolver } from './resolvers/payment-methods.resolver';
+import { PaymentMethodsWriteService } from './services/payment-methods-write.service';
 import { SalesResolver } from './resolvers/sales.resolver';
 import { CheckoutService } from './services/checkout.service';
 import { SaleReturnsService } from './services/sale-returns.service';
@@ -37,6 +40,8 @@ import { SalesService } from './services/sales.service';
  */
 @Module({
   imports: [
+    // Tocar una forma de cobro deja rastro.
+    AuditModule,
     TypeOrmModule.forFeature([
       PaymentMethod,
       SalesQuote,
@@ -68,6 +73,8 @@ import { SalesService } from './services/sales.service';
     CashRegistersModule,
   ],
   providers: [
+    PaymentMethodsWriteService,
+    PaymentMethodsResolver,
     SalesService,
     CheckoutService,
     SaleReturnsService,

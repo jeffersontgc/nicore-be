@@ -1,6 +1,6 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
 
-import { StoreStatus } from '../../utils/enums';
+import { PosTemplate, StoreStatus } from '../../utils/enums';
 
 /**
  * La configuración de la tienda tal como la ve su dueño.
@@ -47,6 +47,9 @@ export class StoreConfigView {
   @Field(() => Float) defaultCreditLimit: number;
   @Field(() => Boolean) cashSessionPerUser: boolean;
   @Field(() => Boolean) commissionEnabled: boolean;
+
+  /** La disposición elegida para el punto de venta. */
+  @Field(() => PosTemplate) selectedTemplate: PosTemplate;
 
   // ─── Los valores por defecto, para poder verlos ───────────────────────────
 

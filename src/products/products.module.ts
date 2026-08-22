@@ -1,3 +1,4 @@
+import { AuditModule } from '../audit/audit.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Brand } from './entities/brand.entity';
@@ -16,6 +17,7 @@ import { InventoryModule } from '../inventory/inventory.module';
 import { StoresModule } from '../stores/stores.module';
 import { CatalogWriteResolver } from './resolvers/catalog-write.resolver';
 import { ProductsResolver } from './resolvers/products.resolver';
+import { CatalogMaintenanceService } from './services/catalog-maintenance.service';
 import { CatalogSetupService } from './services/catalog-setup.service';
 import { ProductsService } from './services/products.service';
 import { ProductsWriteService } from './services/products-write.service';
@@ -36,6 +38,8 @@ import { ProductsWriteService } from './services/products-write.service';
  */
 @Module({
   imports: [
+    // Tocar un impuesto o una lista de precios deja rastro.
+    AuditModule,
     InventoryModule,
     // Por la numeración: la carga inicial de existencia deja su documento de
     // ajuste, y ese documento lleva número de serie como cualquier otro.
@@ -59,6 +63,7 @@ import { ProductsWriteService } from './services/products-write.service';
     ProductsService,
     ProductsWriteService,
     CatalogSetupService,
+    CatalogMaintenanceService,
     ProductsResolver,
     CatalogWriteResolver,
   ],

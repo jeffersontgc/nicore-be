@@ -29,6 +29,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 // Módulos de negocio
 import { UsersModule } from './users/users.module';
 import { RolesModule } from './roles/roles.module';
+import { BrandingModule } from './branding/branding.module';
 import { StoresModule } from './stores/stores.module';
 import { EmployeesModule } from './employees/employees.module';
 import { ProductsModule } from './products/products.module';
@@ -159,6 +160,7 @@ import { DashboardsModule } from './dashboards/dashboards.module';
     UsersModule,
     RolesModule,
     StoresModule,
+    BrandingModule,
     EmployeesModule,
     ProductsModule,
     CustomersModule,

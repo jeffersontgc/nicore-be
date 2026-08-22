@@ -118,3 +118,18 @@ Convención de signo: `OPENING`, `SALE`, `CREDIT_PAYMENT` y `DEPOSIT` entran pos
 **Lo que devuelven las mutaciones se relee con sus relaciones.** `save` de TypeORM trae solo las columnas, y `CashRegisterSession.cashRegister` y `CashRegister.storeBranch` no son nulables en el esquema de GraphQL. Sin releer, la operación se ejecuta de verdad pero la respuesta falla con *Cannot return null for non-nullable field*, y quien está en el mostrador ve un error sobre algo que sí ocurrió.
 
 Lo que sigue fuera: el aviso de la sesión que quedó abierta de ayer —el modelo lo permite, falta el proceso que la detecte— y el corte del día sumando las sesiones de la jornada, que es un reporte y vive en `dashboards`.
+
+## El número de la operación
+
+Cada forma de cobro puede exigir el número de la operación
+(`payment_methods.requires_reference`). Con el interruptor encendido, el punto de
+venta **no deja cerrar la venta sin él**: es lo que permite encontrar después el
+depósito en el estado del banco.
+
+La columna llevaba tiempo en la tabla sin que nadie la leyera. Se conectó en
+`CheckoutService.resolvePayments` al construir la pantalla de catálogos, cuando
+hubo que decidir si ponía el interruptor: un ajuste que no hace nada es peor que
+no tenerlo. Se enciende en **Configuración → Catálogos → Formas de cobro**.
+
+El efectivo lo trae apagado, y así debe quedarse: pedir un número de operación
+para un billete es fricción sin nada a cambio.

@@ -9,6 +9,16 @@ import { Tenant } from '../../common/tenant/tenant.decorator';
 import { TenantGuard } from '../../common/tenant/tenant.guard';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { SuccessResponse } from '../../utils/models/success';
+import { ReqInfo } from '../../audit/decorators/request-info.decorator';
+import type { RequestInfo } from '../../audit/decorators/request-info.decorator';
+import { CatalogMaintenanceService } from '../services/catalog-maintenance.service';
+import {
+  CreatePriceListInput,
+  SetPriceListActiveInput,
+  SetTaxActiveInput,
+  UpdatePriceListInput,
+  UpdateTaxInput,
+} from '../dto/catalog-maintenance.input';
 import { Product } from '../entities/product.entity';
 import {
   CreateBrandInput,
@@ -44,6 +54,7 @@ export class CatalogWriteResolver {
   constructor(
     private readonly products: ProductsWriteService,
     private readonly setup: CatalogSetupService,
+    private readonly maintenance: CatalogMaintenanceService,
   ) {}
 
   // ─── Productos ────────────────────────────────────────────────────────────
@@ -153,5 +164,62 @@ export class CatalogWriteResolver {
     @Args('input') input: CreateTaxInput,
   ): Promise<SuccessResponse> {
     return this.setup.createTax(scope, input);
+  }
+
+  // ─── Mantenimiento de los catálogos ─────────────────────────────────────────
+  //
+  // Aparte del alta rápida de arriba: aquello es lo mínimo para que un producto
+  // exista, esto es la pantalla de configuración. **Nada se borra**: ocho tablas
+  // apuntan a cada catálogo. Ver docs/store-catalogs.md.
+
+  @Mutation(() => SuccessResponse)
+  updateTax(
+    @Tenant() scope: TenantScope,
+    @Args('input') input: UpdateTaxInput,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.maintenance.updateTax(scope, input, user.id, request);
+  }
+
+  /** Retira o vuelve a ofrecer un impuesto. Lo ya cobrado con él no cambia. */
+  @Mutation(() => SuccessResponse)
+  setTaxActive(
+    @Tenant() scope: TenantScope,
+    @Args('input') input: SetTaxActiveInput,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.maintenance.setTaxActive(scope, input, user.id, request);
+  }
+
+  @Mutation(() => SuccessResponse)
+  createPriceList(
+    @Tenant() scope: TenantScope,
+    @Args('input') input: CreatePriceListInput,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.maintenance.createPriceList(scope, input, user.id, request);
+  }
+
+  @Mutation(() => SuccessResponse)
+  updatePriceList(
+    @Tenant() scope: TenantScope,
+    @Args('input') input: UpdatePriceListInput,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.maintenance.updatePriceList(scope, input, user.id, request);
+  }
+
+  @Mutation(() => SuccessResponse)
+  setPriceListActive(
+    @Tenant() scope: TenantScope,
+    @Args('input') input: SetPriceListActiveInput,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.maintenance.setPriceListActive(scope, input, user.id, request);
   }
 }

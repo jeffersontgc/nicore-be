@@ -1,4 +1,6 @@
 import { Field, Float, HideField, ObjectType } from '@nestjs/graphql';
+
+import { PosTemplate } from '../../utils/enums';
 import {
   Column,
   CreateDateColumn,
@@ -101,6 +103,23 @@ export class StoreSetting {
   taxEnabled: boolean;
 
   /** Habilita el cálculo de comisiones para vendedores. */
+  /**
+   * La disposición del punto de venta.
+   *
+   * Preferencia de **presentación**: no cambia qué se puede hacer ni cómo se
+   * calcula nada, solo dónde está cada cosa en pantalla. Texto y no enum de
+   * Postgres para que añadir una plantilla sea un despliegue del frontend y no
+   * un `ALTER TYPE`.
+   */
+  @Column({
+    name: 'selected_template',
+    type: 'varchar',
+    length: 40,
+    default: PosTemplate.default_template,
+  })
+  @Field(() => PosTemplate)
+  selectedTemplate: PosTemplate;
+
   @Column({ name: 'commission_enabled', type: 'boolean', default: false })
   @Field(() => Boolean)
   commissionEnabled: boolean;

@@ -22,8 +22,11 @@ import { FetchStoresArgs } from '../dto/fetch-stores.args';
 import { BusinessType } from '../entities/business-type.entity';
 import { Store } from '../entities/store.entity';
 import { StoreBranch } from '../entities/store-branch.entity';
+import { PosTemplate } from '../../utils/enums';
+import { StoreCatalogsView } from '../models/store-catalogs-view';
 import { StoreConfigView } from '../models/store-config-view';
 import { StoresPaginated } from '../models/stores';
+import { StoreCatalogsViewsService } from '../services/store-catalogs-views.service';
 import { StoreConfigService } from '../services/store-config.service';
 import { StoresService } from '../services/stores.service';
 import { UpdateStoreProfileInput } from '../dto/update-store-profile.input';
@@ -43,6 +46,7 @@ export class StoresResolver {
     private readonly storesService: StoresService,
     private readonly branchesService: BranchesService,
     private readonly config: StoreConfigService,
+    private readonly catalogs: StoreCatalogsViewsService,
   ) {}
 
   /** Listado paginado de tiendas. */
@@ -213,5 +217,37 @@ export class StoresResolver {
     @ReqInfo() request: RequestInfo,
   ): Promise<SuccessResponse> {
     return this.config.updateSettings(input, scope, user.id, request);
+  }
+
+  /**
+   * Los tres catálogos de la tienda, con cuánto se usa cada uno.
+   *
+   * Juntos y no por separado porque se ven juntos, y la cuenta de uso va con
+   * ellos porque es lo que contesta si retirar algo rompe lo que ya hay.
+   */
+  @Query(() => StoreCatalogsView, { name: 'storeCatalogs' })
+  @UseGuards(StoreOwnerGuard)
+  storeCatalogs(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) storeUuid: string,
+  ): Promise<StoreCatalogsView> {
+    return this.catalogs.find(scope, storeUuid);
+  }
+
+  /**
+   * La plantilla del punto de venta.
+   *
+   * Aparte de `storeConfig` y **sin `StoreOwnerGuard`**: quien la necesita es el
+   * mostrador, y ahí quien está parado es un vendedor. Devuelve una sola cadena
+   * porque es lo único que hace falta para decidir qué pintar; pedirle al punto
+   * de venta la configuración entera —que además no puede leer— sería cargar
+   * veinte campos para usar uno.
+   */
+  @Query(() => PosTemplate, { name: 'posTemplate' })
+  posTemplate(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) storeUuid: string,
+  ): Promise<PosTemplate> {
+    return this.config.posTemplate(scope, storeUuid);
   }
 }

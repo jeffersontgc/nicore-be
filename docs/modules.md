@@ -59,6 +59,9 @@ Queries: `products` (paginado), `catalogProducts` (la tabla del catálogo, con v
 Mutaciones (todas con `StoreOwnerGuard`): `createProduct`, `updateProduct`, `createProductVariant`, `updateProductVariant`, `addProductBarcode`, `removeProductBarcode`, `setPrimaryBarcode`, `createCategory`, `updateCategory`, `createUnit`, `createBrand`, `createTax`.
 La lectura y la escritura viven en servicios distintos —`ProductsService` y `ProductsWriteService`— y las listas de apoyo en un tercero, `CatalogSetupService`.
 El stock y los precios viven en la **variante**, no en el producto. `ProductVariant.trackingType` decide si se rastrea por lote, serie, ambos o ninguno.
+El dueño personaliza los colores y la tipografía con `updateStoreBranding` y `resetStoreBranding`. La lectura (`storeBranding`) **no** lleva `StoreOwnerGuard`: el vendedor la necesita para que el punto de venta se pinte igual que lo ve el dueño. Ver [store-branding.md](./store-branding.md).
+
+Los impuestos y las listas de precios se mantienen desde configuración: `updateTax`, `setTaxActive`, `createPriceList`, `updatePriceList`, `setPriceListActive`. **Nada se borra**, se retira. Ver [store-catalogs.md](./store-catalogs.md).
 
 **El catálogo lo escribe el dueño.** El vendedor consulta precios todo el día y no debería poder cambiarlos: un precio editable desde el mostrador es la puerta de atrás por la que se vende barato a un conocido. De ahí que las mutaciones lleven `StoreOwnerGuard` y las consultas no.
 

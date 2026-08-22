@@ -10,7 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { RequestInfo } from '../../audit/decorators/request-info.decorator';
 import { AuditWriterService } from '../../audit/services/audit-writer.service';
 import { TenantScope } from '../../common/tenant/tenant-scope';
-import { AuditAction, StoreStatus } from '../../utils/enums';
+import { AuditAction, PosTemplate, StoreStatus } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
 import { UpdateStoreProfileInput } from '../dto/update-store-profile.input';
 import { UpdateStoreSettingsInput } from '../dto/update-store-settings.input';
@@ -61,6 +61,7 @@ export class StoreConfigService {
              cfg.allow_negative_stock, cfg.allow_credit_sales,
              cfg.default_credit_limit::text AS default_credit_limit,
              cfg.cash_session_per_user, cfg.tax_enabled, cfg.commission_enabled,
+             cfg.selected_template,
              cfg.fiscal_country_code,
              pl.name AS price_list_name, t.name AS tax_name,
              pm.name AS payment_method_name,
@@ -108,6 +109,13 @@ export class StoreConfigService {
       defaultCreditLimit: Number(text(row.default_credit_limit) ?? 0),
       cashSessionPerUser: flag(row.cash_session_per_user),
       commissionEnabled: flag(row.commission_enabled),
+      // Ante un valor que no reconocemos, la de siempre: una plantilla
+      // retirada no puede dejar el mostrador en blanco.
+      selectedTemplate: (Object.values(PosTemplate) as string[]).includes(
+        text(row.selected_template) ?? '',
+      )
+        ? (text(row.selected_template) as PosTemplate)
+        : PosTemplate.default_template,
       defaultPriceListName: text(row.price_list_name),
       defaultTaxName: text(row.tax_name),
       defaultPaymentMethodName: text(row.payment_method_name),
@@ -115,6 +123,31 @@ export class StoreConfigService {
       branchCount: Number(text(row.branch_count) ?? 0),
       userCount: Number(text(row.user_count) ?? 0),
     };
+  }
+
+  /**
+   * Solo la plantilla, para el mostrador.
+   *
+   * Una consulta de un campo en vez de reusar `find`: aquella hace cinco
+   * subconsultas de recuento que al punto de venta no le sirven de nada, y esta
+   * pantalla se abre con el cliente enfrente.
+   */
+  async posTemplate(
+    scope: TenantScope,
+    storeUuid: string,
+  ): Promise<PosTemplate> {
+    const storeId = this.singleStoreId(scope);
+    const [row] = await this.dataSource.query<Row[]>(
+      `SELECT cfg.selected_template
+         FROM stores s
+         LEFT JOIN store_settings cfg ON cfg.store_id = s.id
+        WHERE s.id = $1 AND s.uuid = $2::uuid`,
+      [storeId, storeUuid],
+    );
+    const valor = text(row?.selected_template) ?? '';
+    return (Object.values(PosTemplate) as string[]).includes(valor)
+      ? (valor as PosTemplate)
+      : PosTemplate.default_template;
   }
 
   // ─── Los datos del negocio ────────────────────────────────────────────────
@@ -246,6 +279,49 @@ export class StoreConfigService {
     applyFlag('allowCreditSales');
     applyFlag('cashSessionPerUser');
     applyFlag('commissionEnabled');
+
+    // El impuesto por defecto llega por uuid y se guarda por id, resuelto
+    // **dentro de la tienda**: un uuid de otra no debe poder colarse.
+    if (input.defaultTaxUuid !== undefined) {
+      let nextId: number | null = null;
+      let nombre = '—';
+      if (input.defaultTaxUuid) {
+        const [tax] = await this.dataSource.query<
+          Array<{ id: string; name: string }>
+        >(
+          `SELECT id::text AS id, name FROM taxes
+            WHERE uuid = $1::uuid AND store_id = $2 AND is_active = true`,
+          [input.defaultTaxUuid, storeId],
+        );
+        if (!tax) {
+          throw new BadRequestException(
+            'Ese impuesto no existe en esta tienda, o está retirado.',
+          );
+        }
+        nextId = Number(tax.id);
+        nombre = tax.name;
+      }
+      if ((settings.defaultTaxId ?? null) !== nextId) {
+        changes.push({
+          fieldName: 'defaultTax',
+          oldValue: settings.defaultTaxId ? String(settings.defaultTaxId) : '—',
+          newValue: nombre,
+        });
+        settings.defaultTaxId = nextId ?? undefined;
+      }
+    }
+
+    if (
+      input.selectedTemplate !== undefined &&
+      settings.selectedTemplate !== input.selectedTemplate
+    ) {
+      changes.push({
+        fieldName: 'selectedTemplate',
+        oldValue: settings.selectedTemplate ?? PosTemplate.default_template,
+        newValue: input.selectedTemplate,
+      });
+      settings.selectedTemplate = input.selectedTemplate;
+    }
 
     if (input.defaultCreditLimit !== undefined) {
       const before = Number(settings.defaultCreditLimit ?? 0);

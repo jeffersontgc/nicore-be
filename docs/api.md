@@ -474,8 +474,12 @@ Además de las de autenticación, existen cuatro:
 | `updateMyProfile` | users | `GqlAuthGuard` | Datos del propio usuario |
 | `createSeller` | users | + `TenantGuard`, `StoreOwnerGuard` | Alta de vendedor con su ficha de empleado, en una transacción |
 | `registerExchangeRate` | exchange-rates | `GqlAuthGuard` | Registra o corrige una tasa. Idempotente por par, fecha y fuente |
+| `updateTax` · `setTaxActive` | products | + `TenantGuard`, `StoreOwnerGuard` | El impuesto. La tasa en fracción; cambiarla no reescribe ventas ya cobradas |
+| `createPriceList` · `updatePriceList` · `setPriceListActive` | products | + `TenantGuard`, `StoreOwnerGuard` | Las listas de precios. Siempre hay una «de siempre» y no se puede retirar |
+| `createPaymentMethod` · `updatePaymentMethod` · `setPaymentMethodActive` | sales | + `TenantGuard`, `StoreOwnerGuard` | Las formas de cobro. Sin `type` en el update, y nunca se queda sin ninguna activa |
 | `updateStoreProfile` | stores | + `TenantGuard`, `StoreOwnerGuard` | Nombre, razón social, RUC y contacto de la propia tienda |
 | `updateStoreSettings` | stores | + `TenantGuard`, `StoreOwnerGuard` | Fiado, límite, comisiones y existencia negativa. **No** incluye zona horaria, moneda ni impuesto |
+| `posTemplate(storeUuid)` | stores | + `TenantGuard` | La plantilla del mostrador. **Sin `StoreOwnerGuard`**: la lee el vendedor |
 | `setStoreUserAccess` | users | + `TenantGuard`, `StoreOwnerGuard` | Da o quita el acceso a la tienda. La cuenta y el expediente no se tocan |
 | `activateAccounting` | accounting | + `TenantGuard`, `StoreOwnerGuard` | Siembra el plan de cuentas, los diarios y los enlaces. Idempotente |
 | `postAccountingEntries` | accounting | + `TenantGuard`, `StoreOwnerGuard` | Contabiliza la operación del rango. Devuelve el detalle por origen |

@@ -123,3 +123,28 @@ Un dato legal precargado se convierte en verdad para quien lo recibe.
 | `sale_items.tax_amount` | Impuesto de la línea |
 | `sale_item_taxes` | Desglose por impuesto de cada línea |
 | `store_settings.default_tax_id` | El que se propone al dar de alta un producto |
+
+## Mantener el impuesto
+
+Se administra en **Configuración → Catálogos → Impuestos**: nombre, código, tasa
+y si va incluido en el precio.
+
+**Cambiar la tasa no reescribe nada.** `sale_item_taxes` guarda `tax_name` y
+`tax_rate` de la venta, no una referencia a la tasa de hoy, así que subir el IVA
+del 15 % al 16 % cambia lo que se cobra de aquí en adelante y deja intacta cada
+venta anterior. La pantalla lo dice antes de guardar y el mensaje lo repite.
+
+**La tasa va en fracción en la API** —el 15 % es `0.15`— y **en porcentaje en la
+pantalla**, que traduce. No es un capricho: pedirle al dueño que escriba `0.15`
+invita al error de un cero de más, y en un impuesto ese error se paga. Es el
+mismo tropiezo que una vez hizo que el seeder guardara `15` y dividiera todos los
+subtotales por dieciséis.
+
+**El impuesto por defecto de la tienda ya se aplica.** Una variante nueva sin
+impuestos declarados se lleva el de `store_settings.default_tax_id`, si hay uno
+activo. Solo en el alta: en una edición, no declarar impuestos significa
+dejarlos como estaban.
+
+Un impuesto **no se borra**: se retira. Y el que está marcado como el de la
+tienda no se puede retirar sin elegir otro antes. Ver
+[store-catalogs.md](./store-catalogs.md).

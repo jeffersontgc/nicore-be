@@ -9,6 +9,37 @@ export enum UserStatus {
   PENDING = 'PENDING',
 }
 
+/**
+ * La disposición del punto de venta que eligió la tienda.
+ *
+ * Todas hacen exactamente lo mismo —buscar, agregar, descontar, pausar, fiar y
+ * cobrar—; lo que cambia es dónde está cada cosa y cuántos toques cuesta. Ver
+ * post-webapp/docs/pos-templates.md.
+ *
+ * Los nombres son los que se guardan en la base, así que no se renombran: una
+ * tienda que eligió `template_3` tiene ese texto escrito en su fila.
+ *
+ * Los miembros van en minúscula —contra la costumbre del resto de este
+ * archivo— porque **GraphQL expone la clave del enum, no su valor**: con
+ * `TEMPLATE_3 = 'template_3'` la API hablaría `TEMPLATE_3` y la base
+ * `template_3`, dos vocabularios para lo mismo. Igualarlos evita traducir en
+ * cada capa y que un día se traduzca mal.
+ */
+export enum PosTemplate {
+  /** La de siempre: rejilla con retratos y carrito a la derecha. */
+  default_template = 'default_template',
+  /** Lista densa con el buscador arriba. Para catálogos largos. */
+  template_1 = 'template_1',
+  /** Teclado numérico y códigos. Para lector y mostrador. */
+  template_2 = 'template_2',
+  /** El carrito primero, grande y a la izquierda. Para pedidos largos. */
+  template_3 = 'template_3',
+  /** Una columna con el carrito abajo. Para tablet vertical. */
+  template_4 = 'template_4',
+  /** Favoritos fijos y cobro de un toque. Para pulpería. */
+  template_5 = 'template_5',
+}
+
 export enum UserTenantStatus {
   ACTIVE = 'ACTIVE',
   INACTIVE = 'INACTIVE',
@@ -574,6 +605,7 @@ export enum PlatformPaymentMethod {
 
 registerEnumType(UserStatus, { name: 'UserStatus' });
 registerEnumType(UserTenantStatus, { name: 'UserTenantStatus' });
+registerEnumType(PosTemplate, { name: 'PosTemplate' });
 registerEnumType(StoreStatus, { name: 'StoreStatus' });
 registerEnumType(BranchStatus, { name: 'BranchStatus' });
 registerEnumType(RoleScope, { name: 'RoleScope' });

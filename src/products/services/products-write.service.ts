@@ -676,6 +676,14 @@ export class ProductsWriteService {
         variant.id,
         input.taxUuids,
       );
+    } else {
+      // Sin impuestos declarados, el de la tienda.
+      //
+      // `store_settings.default_tax_id` estaba en la tabla y no lo leía nadie:
+      // se podía dejar la tienda configurada con su IVA por defecto y dar de
+      // alta cien productos sin ninguno, y el faltante no se nota hasta que se
+      // cobra de menos. Si la tienda no tiene uno marcado, no pasa nada.
+      await this.applyDefaultTax(manager, ctx.storeId, variant.id);
     }
 
     for (const [index, code] of (input.barcodes ?? []).entries()) {
@@ -692,6 +700,33 @@ export class ProductsWriteService {
     }
 
     return variant;
+  }
+
+  /**
+   * Le pone a la variante el impuesto por defecto de la tienda, si hay uno.
+   *
+   * Solo se aplica al **alta** y solo cuando no vienen impuestos declarados:
+   * en una edición, no declarar impuestos significa dejarlos como estaban, y
+   * quitar uno a mano no puede deshacerse solo en el siguiente guardado.
+   */
+  private async applyDefaultTax(
+    manager: EntityManager,
+    storeId: number,
+    variantId: number,
+  ): Promise<void> {
+    const [row] = await manager.query<Array<{ id: string }>>(
+      `SELECT t.id::text AS id
+         FROM store_settings cfg
+         JOIN taxes t ON t.id = cfg.default_tax_id AND t.is_active = true
+        WHERE cfg.store_id = $1`,
+      [storeId],
+    );
+    if (!row) return;
+
+    await manager.insert(ProductVariantTax, {
+      productVariantId: variantId,
+      taxId: Number(row.id),
+    });
   }
 
   /** Reemplaza los impuestos de la variante por los que llegan. */
