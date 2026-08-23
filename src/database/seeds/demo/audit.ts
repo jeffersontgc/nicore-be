@@ -294,28 +294,43 @@ const run = async (): Promise<void> => {
       `${badLines} descuadradas`,
     );
 
+    /*
+     * `paid_total` es lo **cobrado**, no lo entregado.
+     *
+     * Los cobros de `sale_payments` guardan lo que el cliente puso sobre el
+     * mostrador; `paid_total` guarda lo que se quedó la venta. La diferencia es
+     * el vuelto, así que la igualdad es con el vuelto sumado.
+     *
+     * Este invariante decía `sum(p.amount) = paid_total` y estaba mal, pero no
+     * se veía: el sembrador nunca paga de más, así que sin una venta con vuelto
+     * las dos formas dan lo mismo. Salió al auditar con billetes de verdad.
+     *
+     * No se puede «arreglar» al revés guardando lo entregado en `paid_total`:
+     * el motor de comisiones lo usa como lo cobrado, y comisionaría el vuelto.
+     */
     const badPaid = await one(
       `SELECT count(*) FROM (
          SELECT s.id FROM sales s
            JOIN sale_payments p ON p.sale_id = s.id AND p.status = 'COMPLETED'
           WHERE s.store_id = $1
-          GROUP BY s.id, s.paid_total
-         HAVING round(sum(p.amount), 2) <> round(s.paid_total, 2)
+          GROUP BY s.id, s.paid_total, s.change_total
+         HAVING round(sum(p.amount), 2) <> round(s.paid_total + s.change_total, 2)
        ) q`,
       [storeId],
     );
     add(
       'ventas',
-      'lo pagado coincide con la suma de sus cobros',
+      'lo entregado por el cliente es lo cobrado más su vuelto',
       badPaid === 0,
       `${badPaid} descuadradas`,
     );
 
+    // Sin restar el vuelto: `paid_total` ya viene neto de él, y restarlo otra
+    // vez lo contaba dos veces.
     const badCredit = await one(
       `SELECT count(*) FROM sales s
         WHERE s.store_id = $1 AND s.status <> 'DRAFT'
-          AND round(s.paid_total + s.credit_amount - s.change_total, 2)
-              <> round(s.total, 2)`,
+          AND round(s.paid_total + s.credit_amount, 2) <> round(s.total, 2)`,
       [storeId],
     );
     add(

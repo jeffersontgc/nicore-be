@@ -16,6 +16,7 @@ import { UpdateStoreProfileInput } from '../dto/update-store-profile.input';
 import { UpdateStoreSettingsInput } from '../dto/update-store-settings.input';
 import { StoreSetting } from '../entities/store-setting.entity';
 import { Store } from '../entities/store.entity';
+import { PosSettingsView } from '../models/pos-settings-view';
 import { StoreConfigView } from '../models/store-config-view';
 
 type Row = Record<string, string | boolean | null>;
@@ -126,28 +127,42 @@ export class StoreConfigService {
   }
 
   /**
-   * Solo la plantilla, para el mostrador.
+   * Lo justo para el mostrador: la plantilla y el permiso de vender sin
+   * existencia.
    *
-   * Una consulta de un campo en vez de reusar `find`: aquella hace cinco
+   * Dos campos en una consulta en vez de reusar `find`: aquella hace cinco
    * subconsultas de recuento que al punto de venta no le sirven de nada, y esta
    * pantalla se abre con el cliente enfrente.
    */
-  async posTemplate(
+  async posSettings(
     scope: TenantScope,
     storeUuid: string,
-  ): Promise<PosTemplate> {
+  ): Promise<PosSettingsView> {
     const storeId = this.singleStoreId(scope);
     const [row] = await this.dataSource.query<Row[]>(
-      `SELECT cfg.selected_template
+      `SELECT cfg.selected_template,
+              coalesce(cfg.allow_negative_stock, false) AS allow_negative_stock
          FROM stores s
          LEFT JOIN store_settings cfg ON cfg.store_id = s.id
         WHERE s.id = $1 AND s.uuid = $2::uuid`,
       [storeId, storeUuid],
     );
     const valor = text(row?.selected_template) ?? '';
-    return (Object.values(PosTemplate) as string[]).includes(valor)
-      ? (valor as PosTemplate)
-      : PosTemplate.default_template;
+    return {
+      selectedTemplate: (Object.values(PosTemplate) as string[]).includes(valor)
+        ? (valor as PosTemplate)
+        : PosTemplate.default_template,
+      allowsNegativeStock: row?.allow_negative_stock === true,
+    };
+  }
+
+  /** Solo la plantilla, para la pantalla de configuración. */
+  async posTemplate(
+    scope: TenantScope,
+    storeUuid: string,
+  ): Promise<PosTemplate> {
+    const { selectedTemplate } = await this.posSettings(scope, storeUuid);
+    return selectedTemplate;
   }
 
   // ─── Los datos del negocio ────────────────────────────────────────────────

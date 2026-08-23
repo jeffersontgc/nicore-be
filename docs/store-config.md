@@ -148,9 +148,21 @@ Los miembros del enum van en minúscula —contra la costumbre del resto de
 `TEMPLATE_3 = 'template_3'` la API hablaría `TEMPLATE_3` y la base `template_3`,
 dos vocabularios para lo mismo.
 
-La lee `posTemplate(storeUuid)`, una consulta de un solo campo **sin
+La lee `posSettings(storeUuid)`, una consulta de dos campos **sin
 `StoreOwnerGuard`**: quien la necesita es el mostrador, y ahí quien está parado
 es un vendedor. Pedirle la configuración entera —que además no puede leer— sería
-cargar veinte campos para usar uno.
+cargar veinte campos para usar dos.
+
+El segundo campo es `allowsNegativeStock`, y está ahí por un fallo: el mostrador
+dejaba subir la cantidad por encima de la existencia. El servidor lo rechazaba
+al cobrar —con un mensaje bueno, «Solo quedan 1 de X»— pero el cajero se
+enteraba con el cliente enfrente y el carrito armado. Para poner el tope en el
+mostrador hace falta saber si la tienda **quiere** vender sin existencia:
+limitar siempre dejaría sin vender a las que activaron el ajuste a propósito.
+Va en la misma consulta que la plantilla porque el mostrador ya la pide al
+abrir, así que no cuesta un viaje más.
+
+`posTemplate` sigue existiendo para la pantalla de configuración, que solo
+necesita la plantilla, e internamente llama a `posSettings`.
 
 Ver [post-webapp/docs/pos-templates.md](../../post-webapp/docs/pos-templates.md).

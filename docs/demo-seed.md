@@ -377,3 +377,38 @@ El orden del orquestador **es causal, no alfabético**: el personal antes de las
 ventas porque quien vende necesita cuenta; las comisiones después de los abonos
 porque se ganan al cobrar; la contabilidad al final porque barre lo que la tienda
 ya registró.
+
+## Las dos auditorías
+
+```bash
+yarn audit:store   # los invariantes de lo que ya está guardado
+yarn audit:pos     # ejecuta el flujo del mostrador y mide el efecto
+```
+
+Hacen falta las dos y no se solapan. `audit:store` no toca nada: mira si los
+saldos, las cuentas y los libros cuadran entre sí. `audit:pos` **hace** una
+venta al contado, una fiada, un abono y una devolución contra la API real —con
+el servidor levantado— y comprueba que la existencia baje, que la caja reciba
+lo que le toca y que la comisión se devengue al cobrar y se descuente al
+devolver. Una encuentra el dato torcido; la otra, el flujo torcido.
+
+`audit:pos` deja ventas nuevas sin asentar, porque la contabilidad asienta por
+lotes a demanda. No es un fallo: se corre `postAccountingEntries` del período y
+`audit:store` vuelve a 37/37.
+
+### Dos cosas que salieron al auditar con billetes de verdad
+
+**`paid_total` es lo cobrado, no lo entregado.** El sembrador nunca paga de
+más, así que hasta que una auditoría pagó con el doble no se vio que dos
+invariantes de `audit:store` daban por hecho que `paid_total` era lo que el
+cliente puso sobre el mostrador. Lo entregado vive en `sale_payments`; la
+diferencia es el vuelto. Los invariantes quedaron como
+`sum(cobros) = paid_total + change_total` y `paid_total + credit = total`.
+
+No se podía arreglar al revés —guardando lo entregado en `paid_total`— porque
+el motor de comisiones lo lee como lo cobrado y habría comisionado el vuelto.
+
+**La comisión va sobre el subtotal.** Sin el impuesto, que no es del negocio.
+Y el registro es **incremental**: cada asiento guarda la diferencia con lo ya
+devengado, así que `commission_amount` no es `base × tasa` fila a fila. Solo
+cuadra el acumulado por venta.

@@ -23,6 +23,7 @@ import { BusinessType } from '../entities/business-type.entity';
 import { Store } from '../entities/store.entity';
 import { StoreBranch } from '../entities/store-branch.entity';
 import { PosTemplate } from '../../utils/enums';
+import { PosSettingsView } from '../models/pos-settings-view';
 import { StoreCatalogsView } from '../models/store-catalogs-view';
 import { StoreConfigView } from '../models/store-config-view';
 import { StoresPaginated } from '../models/stores';
@@ -235,14 +236,22 @@ export class StoresResolver {
   }
 
   /**
-   * La plantilla del punto de venta.
+   * Lo que el mostrador necesita de la configuración.
    *
    * Aparte de `storeConfig` y **sin `StoreOwnerGuard`**: quien la necesita es el
-   * mostrador, y ahí quien está parado es un vendedor. Devuelve una sola cadena
-   * porque es lo único que hace falta para decidir qué pintar; pedirle al punto
-   * de venta la configuración entera —que además no puede leer— sería cargar
-   * veinte campos para usar uno.
+   * mostrador, y ahí quien está parado es un vendedor. Devuelve dos campos
+   * —la plantilla y si se puede vender sin existencia— en vez de la
+   * configuración entera, que además el vendedor no puede leer.
    */
+  @Query(() => PosSettingsView, { name: 'posSettings' })
+  posSettings(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) storeUuid: string,
+  ): Promise<PosSettingsView> {
+    return this.config.posSettings(scope, storeUuid);
+  }
+
+  /** Solo la plantilla, para la pantalla de configuración. */
   @Query(() => PosTemplate, { name: 'posTemplate' })
   posTemplate(
     @Tenant() scope: TenantScope,
