@@ -209,6 +209,25 @@ export class CashSessionsService {
     };
   }
 
+  /**
+   * Busca un turno de caja individual por su UUID, validando el acceso de tienda.
+   */
+  async findOne(
+    scope: TenantScope,
+    uuid: string,
+  ): Promise<CashRegisterSession> {
+    const session = await this.sessionRepo.findOne({
+      where: { uuid, cashRegister: { storeId: In(scope.effectiveStoreIds) } },
+      relations: {
+        cashRegister: { storeBranch: true },
+        openedByUser: true,
+        closedByUser: true,
+      },
+    });
+    if (!session) throw new NotFoundException(`Turno ${uuid} no encontrado`);
+    return session;
+  }
+
   // ─── Apertura ─────────────────────────────────────────────────────────────
 
   /**

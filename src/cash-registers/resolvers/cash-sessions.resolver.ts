@@ -88,6 +88,15 @@ export class CashSessionsResolver {
     return this.sessions.findAll(scope, args);
   }
 
+  @Query(() => CashRegisterSession, { name: 'cashSession' })
+  cashSession(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) _storeUuid: string,
+    @Args('sessionUuid', { type: () => String }) sessionUuid: string,
+  ): Promise<CashRegisterSession> {
+    return this.sessions.findOne(scope, sessionUuid);
+  }
+
   @Mutation(() => CashRegisterSession)
   openCashSession(
     @Tenant() scope: TenantScope,
