@@ -29,7 +29,8 @@
     "seed:demo:fresh": "ts-node -r tsconfig-paths/register src/database/seeds/demo/run.ts --fresh",
     "seed:demo:reset": "ts-node -r tsconfig-paths/register src/database/seeds/demo/reset.ts",
     "audit:store": "ts-node -r tsconfig-paths/register src/database/seeds/demo/audit.ts",
-    "audit:pos": "node scripts/audit-pos.cjs"
+    "audit:pos": "node scripts/audit-pos.cjs",
+    "audit:contabilidad": "node scripts/audit-accounting.cjs"
   },
   "dependencies": {
     "@apollo/server": "^5.5.1",

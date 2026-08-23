@@ -174,14 +174,26 @@ export class AccountingSetupService {
       };
     }
 
-    // Los límites del mes se calculan en SQL y no en JavaScript: `date_trunc`
-    // resuelve febrero y los meses de 31 sin casos especiales, y sobre todo no
-    // depende de la zona horaria del proceso.
+    /*
+     * Los límites del mes se calculan en SQL y no en JavaScript: `date_trunc`
+     * resuelve febrero y los meses de 31 sin casos especiales, y sobre todo no
+     * depende de la zona horaria del proceso.
+     *
+     * El nombre se arma con la lista de meses **escrita aquí** y no con
+     * `to_char(…, 'TMMonth')`. El prefijo `TM` traduce según el `lc_time` del
+     * servidor de base de datos, que en la imagen de Postgres es `en_US`: los
+     * períodos se llamaban «August 2026» en una aplicación que está entera en
+     * español. Peor que feo, era **dependiente del entorno** — el mismo código
+     * daba nombres distintos según dónde corriera la base.
+     */
     const [created]: Row[] = await manager.query(
       `INSERT INTO accounting_periods
          (uuid, store_id, name, start_date, end_date, status)
        SELECT $1, $2,
-              to_char(date_trunc('month', $3::date), 'TMMonth YYYY'),
+              (ARRAY['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio',
+                     'Agosto','Septiembre','Octubre','Noviembre','Diciembre'])
+                [extract(month from $3::date)::int]
+                || ' ' || to_char($3::date, 'YYYY'),
               date_trunc('month', $3::date)::date,
               (date_trunc('month', $3::date) + interval '1 month - 1 day')::date,
               'OPEN'::accounting_period_status

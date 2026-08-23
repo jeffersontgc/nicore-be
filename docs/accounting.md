@@ -208,3 +208,49 @@ No hay depreciación automática, ni asientos recurrentes, ni cierre anual que
 traslade el resultado a utilidades acumuladas —el cierre mensual lo deja en
 `3103` y el traslado anual se hace con un asiento manual—. Tampoco hay
 retenciones calculadas: la cuenta `2104` existe y se asienta a mano.
+
+## La auditoría
+
+```bash
+yarn audit:contabilidad   # con el servidor levantado
+```
+
+Comprueba dos cosas distintas y las dos hacen falta:
+
+**Los libros por dentro.** Que ningún asiento esté descuadrado —contando en
+céntimos enteros, igual que el motor—, que ninguna línea cargue y abone a la
+vez, que ningún documento se haya contabilizado dos veces, que relanzar el
+barrido no escriba de más, y que ninguna línea cargue contra una cuenta de
+control.
+
+**Que los informes digan la verdad.** Que el balance de comprobación cuadre en
+**las dos parejas** de columnas y que su debe sea el de los libros; que el
+balance general cumpla activo = pasivo + patrimonio; que el margen y el
+resultado salgan de sus propios términos; que la utilidad del estado de
+resultados sea la que el balance suma al patrimonio; y que el saldo que corre
+en la última fila del mayor sea el saldo de cierre. Un informe puede estar mal
+con los libros perfectos, y es el informe lo que el dueño mira.
+
+También ejerce la reversión de punta a punta: crea un asiento, comprueba que
+**no** deja crear uno descuadrado, lo contabiliza, lo revierte, y verifica que
+el original **se queda en `POSTED`** —enlazado por `reversed_entry_id`— y que
+el contrario se asienta con la fecha de hoy en la zona de la tienda.
+
+Deja asientos manuales de prueba en el diario, revertidos y netos a cero. Se
+limpian con `yarn seed:demo:fresh`.
+
+### Dos cosas que salieron al escribirla
+
+**El nombre del período dependía del entorno.** Salía de
+`to_char(fecha, 'TMMonth YYYY')`, y el prefijo `TM` traduce según el `lc_time`
+del **servidor de base de datos**: en la imagen oficial de Postgres es `en_US`,
+así que los períodos se llamaban «August 2026» en una aplicación en español, y
+el mismo código habría dado otro nombre en un servidor con otro locale. Ahora la
+lista de meses está escrita en el código.
+
+**Las fechas se veían un día antes.** No en la base: en la pantalla. La API
+manda `entry_date` y los extremos del rango como medianoche UTC —son fechas, no
+instantes— y el frontend las formateaba en la zona del navegador, que en
+Nicaragua es UTC−6. El asiento del 1 de agosto salía «31 jul», y la misma
+pantalla decía «1 ago – 22 ago» arriba y «del 31 jul al 21 ago» abajo. Ver
+`post-webapp/docs/components.md`.
