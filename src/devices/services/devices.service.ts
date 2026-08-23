@@ -58,7 +58,7 @@ export class DevicesService {
    * no miles, y bajarlas cuesta menos que armar un `where` dinámico con
    * `unnest` sobre los patrones. Si algún día son miles, esto vuelve a SQL.
    *
-   * Por defecto se esconde lo que no se soporta: ofrecer un model que sabemos
+   * Por defecto se esconde lo que no se soporta: ofrecer un modelo que sabemos
    * que no funciona es invitar a perder la tarde. El console sí los pide all.
    */
   async catalog(args: {
@@ -262,7 +262,7 @@ export class DevicesService {
     /*
      * Se desactiva, no se borra.
      *
-     * Los reportes apuntan a él, y un report que dejara de decir de qué
+     * Los reportes apuntan a él, y un reporte que dejara de decir de qué
      * aparato hablaba no sirve para trabajar el soporte.
      */
     device.isActive = false;
@@ -286,7 +286,7 @@ export class DevicesService {
    *
    * La prueba la hace el puente nativo —imprimir una línea, leer un código—;
    * acá solo queda el rastro. Sirve para dos cosas: que la pantalla diga
-   * «funcionó a las 3:40» sin volver a probar, y que un report posterior lleve
+   * «funcionó a las 3:40» sin volver a probar, y que un reporte posterior lleve
    * el último error de verdad y no lo que el dueño recuerde.
    */
   async recordProbe(
@@ -343,7 +343,7 @@ export class DevicesService {
       deviceModelId: model?.id ?? null,
       kind: input.kind,
       connection: input.connection,
-      // Se copian: el report tiene que seguir en pie aunque el aparato se
+      // Se copian: el reporte tiene que seguir en pie aunque el aparato se
       // quite de la lista mañana.
       make: input.make?.trim() || model?.make || null,
       model: input.model?.trim() || model?.model || null,
@@ -407,7 +407,7 @@ export class DevicesService {
     request?: RequestInfo,
   ): Promise<SuccessResponse> {
     const report = await this.reports.findOne({ where: { uuid: input.uuid } });
-    if (!report) throw new BadRequestException('Ese report no existe.');
+    if (!report) throw new BadRequestException('Ese reporte no existe.');
 
     const closes =
       input.status === DeviceReportStatus.RESOLVED ||
@@ -416,13 +416,13 @@ export class DevicesService {
     /*
      * Cerrar pide nota, mover no.
      *
-     * Quien abrió el report tiene que poder leer en qué quedó. Un «no se va a
+     * Quien abrió el reporte tiene que poder leer en qué quedó. Un «no se va a
      * soportar» sin motivo es lo que hace que la siguiente vez no reporten
      * nada y se compren otra máquina.
      */
     if (closes && !input.notes?.trim()) {
       throw new BadRequestException(
-        'Para cerrar un report hace falta una nota: quien lo abrió tiene que saber en qué quedó.',
+        'Para cerrar un reporte hace falta una nota: quien lo abrió tiene que saber en qué quedó.',
       );
     }
 
@@ -436,7 +436,7 @@ export class DevicesService {
       action: AuditAction.UPDATE,
       entityType: 'device_reports',
       entityId: report.uuid,
-      description: `Movió a ${input.status} el report de ${report.make ?? 'un aparato'}`,
+      description: `Movió a ${input.status} el reporte de ${report.make ?? 'un aparato'}`,
       storeId: report.storeId,
       userId,
       request,
@@ -458,7 +458,7 @@ export class DevicesService {
       ? await this.models.findOne({ where: { uuid: input.uuid } })
       : null;
     if (input.uuid && !existing) {
-      throw new BadRequestException('Ese model no existe.');
+      throw new BadRequestException('Ese modelo no existe.');
     }
 
     const model = existing ?? this.models.create({ uuid: uuidv4() });
@@ -529,7 +529,7 @@ export class DevicesService {
 
   private async modelId(uuid: string): Promise<number> {
     const model = await this.models.findOne({ where: { uuid } });
-    if (!model) throw new BadRequestException('Ese model no existe.');
+    if (!model) throw new BadRequestException('Ese modelo no existe.');
     return model.id;
   }
 }

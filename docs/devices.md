@@ -124,6 +124,31 @@ aparato— se adjunta solo, para no tener que pedirlo por teléfono.
 que poder leer en qué quedó: un «no se va a soportar» sin motivo es lo que hace
 que la siguiente vez no reporten nada y se compren otra máquina.
 
+## Las dos pantallas
+
+**En la tienda**, `/configuracion/dispositivos`: emparejar, registrar a mano,
+marcar el predeterminado, probar y reportar.
+
+**En el console**, `/dispositivos`: la otra mitad. Arriba la cola de reportes,
+abajo el catálogo. Son dos bloques y no dos páginas porque el trabajo va de uno
+al otro sin parar: se lee el reporte, se pulsa **«Añadir al catálogo»** —que
+copia la marca y el modelo que ya venían escritos, para no transcribir a mano lo
+que se tiene delante— y se cierra con la nota que la tienda va a leer.
+
+Lo que entra así queda como **`PARTIAL`**, no como «funciona»: se añadió porque
+alguien lo pidió, no porque se haya probado. Subirlo a `SUPPORTED` es una
+decisión aparte.
+
+Dos detalles que se decidieron mirando el flujo, no la pantalla:
+
+- **Se entra viéndolo todo, no solo lo sin revisar.** Con el filtro en «sin
+  revisar», marcar «lo estoy viendo» hacía desaparecer la fila justo al empezar
+  a trabajarla, y había que cambiar de filtro para poder cerrarla. El servidor
+  ya devuelve los abiertos arriba.
+- **Cerrar pide la nota ahí mismo**, en un panel bajo la fila y no en un
+  diálogo: es una frase, y levantar una capa encima para escribir una frase es
+  más ceremonia que ayuda.
+
 ## La auditoría
 
 ```bash
