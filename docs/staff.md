@@ -138,3 +138,56 @@ sería cosmética — la frontera está en la consulta.
   El historial de contratos y sueldos ya guarda lo que hace falta para calcularlo.
 - **Planilla**: generar el pago de la nómina. Hoy el sueldo se registra y se
   consulta, pero el pago no pasa por acá.
+
+## La auditoría
+
+```bash
+yarn audit:personal   # con el servidor levantado
+```
+
+Ejerce el flujo de permisos de punta a punta contra la API real —pedir,
+autorizar, rechazar— y después pasa los invariantes por todo el personal.
+
+Lo que comprueba y por qué esas cosas:
+
+- **Rechazar exige motivo**, y de cuatro caracteres para arriba. Se prueba que
+  sin motivo no se deja, que con dos letras tampoco, y que el motivo de quien
+  decide **se añade** al del solicitante en vez de pisarlo: la fila tiene que
+  conservar las dos mitades de la conversación.
+- **Un tipo que no exige autorización nace aprobado.** Una enfermedad no espera
+  el visto bueno del dueño para constar.
+- **Un permiso ya resuelto no se vuelve a resolver.**
+- **«Hoy» es hoy en la tienda.** Se imprime la hora local y la UTC en la
+  cabecera de la corrida, para que se vea cuándo divergen: a las nueve de la
+  noche en Managua, en UTC ya es mañana.
+- **El contador del encabezado cuadra con su lista**, que es el fallo que ya
+  se había corregido y no puede volver.
+- Y sobre todo el personal: nadie con dos sueldos **base** vigentes, nadie con
+  dos permisos autorizados que se pisen, ningún rechazo sin motivo, ninguna
+  asistencia que salga antes de entrar.
+
+Deja los permisos de prueba en 2027 y los borra al terminar.
+
+### Tres invariantes que escribí mal
+
+Los tres marcaban como fallo el comportamiento correcto, y los tres se
+corrigieron en la auditoría, no en el código:
+
+- **«Nadie tiene dos sueldos vigentes».** Un empleado puede tener a la vez
+  sueldo base y viáticos: son filas distintas de `employee_compensation`. Solo
+  el `BASE_SALARY` tiene que ser único.
+- **«Todo permiso resuelto dice quién lo resolvió».** Los de tipo que se
+  aprueba solo no llevan firma porque nadie los firmó.
+- **«Hay exactamente un período abierto»** —esa fue en contabilidad, misma
+  clase de error: inventarse una regla que el producto nunca tuvo.
+
+## Quién más falta esos días
+
+`LeaveRow.overlappingNames` dice quién tiene un permiso **autorizado** que se
+pisa con el que se está mirando. Es el dato que decide un permiso y no estaba:
+cuatro días se autorizan sin pensar hasta que resulta que la otra persona del
+mostrador también los tiene y la tienda se queda sola.
+
+Va en un `LEFT JOIN LATERAL` dentro de la consulta de la lista y no en una
+llamada por fila —serían N+1 sobre una lista que se abre entera—, y solo cuenta
+los ya autorizados: los que todavía esperan respuesta no bloquean nada.

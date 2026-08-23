@@ -742,11 +742,34 @@ export class EmployeeViewsService {
              NULLIF(btrim(concat_ws(' ', u.firstname, u.lastname)), '')
                AS approved_by_name,
              ((CURRENT_TIMESTAMP AT TIME ZONE ${zone})::date
-                BETWEEN l.start_date AND l.end_date) AS hoy
+                BETWEEN l.start_date AND l.end_date) AS hoy,
+             coalesce(sol.nombres, '{}') AS solapados
         FROM employee_leaves l
         JOIN employees e            ON e.id = l.employee_id
         JOIN employee_leave_types t ON t.id = l.leave_type_id
         LEFT JOIN users u           ON u.id = l.approved_by
+        /*
+         * Quién más está de permiso esos mismos días.
+         *
+         * Es el dato que decide un permiso y no estaba: autorizar cuatro días
+         * es fácil hasta que resulta que la otra persona del mostrador también
+         * los tiene pedidos y la tienda se queda sola. Va en un LATERAL dentro
+         * de la misma consulta y no en una llamada por fila —serían N+1 sobre
+         * una lista que se abre entera— y solo cuenta los ya autorizados: los
+         * que también esperan respuesta no bloquean nada todavía.
+         */
+        LEFT JOIN LATERAL (
+          SELECT array_agg(DISTINCT btrim(o.firstname || ' ' || o.lastname)
+                           ORDER BY btrim(o.firstname || ' ' || o.lastname))
+                 AS nombres
+            FROM employee_leaves ol
+            JOIN employees o ON o.id = ol.employee_id
+           WHERE o.store_id = e.store_id
+             AND ol.id <> l.id
+             AND ol.status = 'APPROVED'
+             AND ol.start_date <= l.end_date
+             AND ol.end_date   >= l.start_date
+        ) sol ON true
       ${tail}
       `,
       params,
@@ -772,6 +795,7 @@ export class EmployeeViewsService {
         approvedByName: row.approved_by_name,
         approvedAt: date(row.approved_at),
         isActiveToday: Boolean(row.hoy) && status === 'APPROVED',
+        overlappingNames: (row.solapados as string[] | null) ?? [],
         allowedActions: actions,
       };
     });

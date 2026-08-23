@@ -30,7 +30,10 @@
     "seed:demo:reset": "ts-node -r tsconfig-paths/register src/database/seeds/demo/reset.ts",
     "audit:store": "ts-node -r tsconfig-paths/register src/database/seeds/demo/audit.ts",
     "audit:pos": "node scripts/audit-pos.cjs",
-    "audit:contabilidad": "node scripts/audit-accounting.cjs"
+    "audit:contabilidad": "node scripts/audit-accounting.cjs",
+    "audit:personal": "node scripts/audit-staff.cjs",
+    "audit:dispositivos": "node scripts/audit-devices.cjs",
+    "audit:busqueda": "node scripts/audit-search.cjs"
   },
   "dependencies": {
     "@apollo/server": "^5.5.1",

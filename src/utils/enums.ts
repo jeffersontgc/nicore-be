@@ -759,6 +759,91 @@ export enum SettlementStatus {
   CANCELLED = 'CANCELLED',
 }
 
+// ─── Dispositivos del mostrador ──────────────────────────────────────────────
+
+/** Qué es el aparato. */
+export enum DeviceKind {
+  /** Impresora de tickets. */
+  RECEIPT_PRINTER = 'RECEIPT_PRINTER',
+  /** Impresora de etiquetas y códigos de barras. */
+  LABEL_PRINTER = 'LABEL_PRINTER',
+  /** Lector de códigos de barras. */
+  BARCODE_SCANNER = 'BARCODE_SCANNER',
+  /** Báscula de mostrador. */
+  SCALE = 'SCALE',
+  /** Gaveta de dinero, casi siempre colgada de la impresora. */
+  CASH_DRAWER = 'CASH_DRAWER',
+  /** Visor de precios para el cliente. */
+  CUSTOMER_DISPLAY = 'CUSTOMER_DISPLAY',
+  OTHER = 'OTHER',
+}
+
+/** Por dónde se conecta. */
+export enum DeviceConnection {
+  /** Bluetooth clásico, perfil de puerto serie. Lo de casi toda térmica. */
+  BLUETOOTH_CLASSIC = 'BLUETOOTH_CLASSIC',
+  /** Bluetooth de baja energía. Es lo único que ve un navegador. */
+  BLUETOOTH_LE = 'BLUETOOTH_LE',
+  USB = 'USB',
+  /** Puerto serie, con o sin adaptador. */
+  SERIAL = 'SERIAL',
+  /** Por red, casi siempre RAW 9100. */
+  NETWORK = 'NETWORK',
+  OTHER = 'OTHER',
+}
+
+/**
+ * En qué idioma habla el aparato.
+ *
+ * No es un detalle: dos impresoras idénticas por fuera pueden hablar ESC/POS o
+ * ZPL, y mandarle lo que no entiende saca metros de papel con basura.
+ */
+export enum DeviceProtocol {
+  /** El de la inmensa mayoría de las térmicas de tickets. */
+  ESC_POS = 'ESC_POS',
+  /** Zebra y compatibles, para etiquetas. */
+  ZPL = 'ZPL',
+  /** El otro de etiquetas: TSC, Godex y parecidos. */
+  TSPL = 'TSPL',
+  /** El lector se comporta como un teclado y "teclea" el código. */
+  HID_KEYBOARD = 'HID_KEYBOARD',
+  /** Línea de texto por puerto serie, típico de básculas. */
+  SERIAL_TEXT = 'SERIAL_TEXT',
+  /** Se abre con un pulso que manda la impresora. */
+  DRAWER_KICK = 'DRAWER_KICK',
+  OTHER = 'OTHER',
+}
+
+/** Hasta dónde llega el soporte de Nicore para ese modelo. */
+export enum DeviceSupportStatus {
+  /** Probado y funciona. */
+  SUPPORTED = 'SUPPORTED',
+  /** Funciona con reservas: se dice cuáles en las notas. */
+  PARTIAL = 'PARTIAL',
+  /** Alguien lo pidió y todavía no se ha trabajado. */
+  REQUESTED = 'REQUESTED',
+  /** Se miró y no se va a soportar. El motivo va en las notas. */
+  UNSUPPORTED = 'UNSUPPORTED',
+}
+
+/** En qué va el reporte de un aparato que no funcionó. */
+export enum DeviceReportStatus {
+  /** Llegó y nadie lo ha mirado. */
+  OPEN = 'OPEN',
+  /** Alguien lo está trabajando. */
+  IN_PROGRESS = 'IN_PROGRESS',
+  /** Se añadió soporte. */
+  RESOLVED = 'RESOLVED',
+  /** No se va a soportar, con motivo. */
+  DECLINED = 'DECLINED',
+}
+
+registerEnumType(DeviceKind, { name: 'DeviceKind' });
+registerEnumType(DeviceConnection, { name: 'DeviceConnection' });
+registerEnumType(DeviceProtocol, { name: 'DeviceProtocol' });
+registerEnumType(DeviceSupportStatus, { name: 'DeviceSupportStatus' });
+registerEnumType(DeviceReportStatus, { name: 'DeviceReportStatus' });
+
 registerEnumType(EmployeeStatus, { name: 'EmployeeStatus' });
 registerEnumType(ContractType, { name: 'ContractType' });
 registerEnumType(ContractStatus, { name: 'ContractStatus' });

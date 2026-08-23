@@ -5,6 +5,7 @@ import { TenantGuard } from '../../common/tenant/tenant.guard';
 import { Tenant } from '../../common/tenant/tenant.decorator';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { FetchAuditLogsArgs } from '../dto/fetch-audit-logs.args';
+import { AuditLogDetail } from '../models/audit-detail';
 import { AuditLog } from '../entities/audit-log.entity';
 import { AuditActor } from '../models/audit-actor';
 import { AuditLogsPaginated } from '../models/audit';
@@ -36,6 +37,22 @@ export class AuditResolver {
     @Args('uuid', { type: () => String }) uuid: string,
   ) {
     return this.auditService.findOne(scope, uuid);
+  }
+
+  /**
+   * El detalle de un registro, con su vecindad.
+   *
+   * Aparte de `auditLog`, que devuelve la entidad: esto es lo que necesita una
+   * pantalla —quién, desde dónde, qué cambió campo a campo, qué más se escribió
+   * en la misma petición y qué le ha pasado antes al mismo objeto—. Ver
+   * docs/audit-trail.md.
+   */
+  @Query(() => AuditLogDetail, { name: 'auditLogDetail' })
+  auditLogDetail(
+    @Tenant() scope: TenantScope,
+    @Args('uuid', { type: () => String }) uuid: string,
+  ): Promise<AuditLogDetail> {
+    return this.auditService.findDetail(scope, uuid);
   }
 
   // ─── Catálogos para los filtros ─────────────────────────────────────────────

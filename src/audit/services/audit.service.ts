@@ -7,17 +7,33 @@ import {
   In,
   LessThanOrEqual,
   MoreThanOrEqual,
+  Not,
   Repository,
 } from 'typeorm';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { AuditAction } from '../../utils/enums';
 import { FetchAuditLogsArgs } from '../dto/fetch-audit-logs.args';
 import { AuditLog } from '../entities/audit-log.entity';
+import { AuditLogDetail, AuditNeighbourRow } from '../models/audit-detail';
 
 /**
  * Servicio de auditoría. Expone consultas de solo lectura sobre los
  * registros de auditoría (listado paginado y detalle por uuid con cambios).
  */
+/**
+ * El nombre de quien hizo la acción, o `null`.
+ *
+ * Va suelto y no como método porque lo usan el detalle y sus vecinos, y no
+ * depende del estado del servicio.
+ */
+const actorNameOf = (log: AuditLog): string | null => {
+  const nombre = [log.user?.firstname, log.user?.lastname]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  return nombre.length > 0 ? nombre : (log.user?.email ?? null);
+};
+
 @Injectable()
 export class AuditService {
   constructor(
@@ -110,6 +126,116 @@ export class AuditService {
     }
     return auditLog;
   }
+  /**
+   * El detalle completo de un registro, para su pantalla.
+   *
+   * Va aparte de `findOne` porque contesta otra pregunta. `findOne` devuelve
+   * **el registro**; esto devuelve el registro **y su vecindad**: lo demás que
+   * se escribió en la misma petición, y lo que le ha pasado antes al mismo
+   * objeto. Un registro suelto —«cambió store_settings, hace tres semanas»— no
+   * le sirve a nadie; lo que se viene a buscar a auditoría es si eso pasó una
+   * vez o cinco, y qué más se tocó de paso.
+   *
+   * Tres consultas y no una por toNeighbour: las dos listas se piden enteras y
+   * acotadas, no fila a fila.
+   */
+  async findDetail(scope: TenantScope, uuid: string): Promise<AuditLogDetail> {
+    // El alcance va en el `where` y no en una comprobación posterior: así un
+    // registro de otra tienda contesta «no encontrado» en vez de revelar que
+    // existe.
+    const log = await this.auditLogsRepo.findOne({
+      where: { uuid, storeId: In(scope.effectiveStoreIds) },
+      relations: { store: true, storeBranch: true, user: true, changes: true },
+    });
+    if (!log) {
+      throw new NotFoundException(
+        `Registro de auditoría ${uuid} no encontrado`,
+      );
+    }
+
+    const toNeighbour = (fila: AuditLog): AuditNeighbourRow => ({
+      uuid: fila.uuid,
+      action: fila.action,
+      entityType: fila.entityType,
+      entityId: fila.entityId ?? null,
+      description: fila.description ?? null,
+      userName: actorNameOf(fila),
+      changeCount: fila.changes?.length ?? 0,
+      createdAt: fila.createdAt,
+    });
+
+    /*
+     * Lo demás de la misma petición.
+     *
+     * Sin `requestId` no hay agrupación posible y la lista va vacía: es lo
+     * correcto, no un error. Los registros viejos no lo traen.
+     */
+    const sameRequest = log.requestId
+      ? await this.auditLogsRepo.find({
+          where: {
+            requestId: log.requestId,
+            storeId: In(scope.effectiveStoreIds),
+            uuid: Not(log.uuid),
+          },
+          relations: { user: true, changes: true },
+          order: { id: 'ASC' },
+          take: 25,
+        })
+      : [];
+
+    /*
+     * La historia del mismo objeto.
+     *
+     * Solo si el registro dice a qué objeto se refiere. `entityType` sin
+     * `entityId` —una acción sobre la tienda entera— no tiene historia propia
+     * que enseñar sin mezclarla con la de todos los demás.
+     */
+    const sameEntity =
+      log.entityId != null
+        ? await this.auditLogsRepo.find({
+            where: {
+              entityType: log.entityType,
+              entityId: log.entityId,
+              storeId: In(scope.effectiveStoreIds),
+            },
+            relations: { user: true, changes: true },
+            order: { id: 'DESC' },
+            take: 26,
+          })
+        : [];
+
+    return {
+      uuid: log.uuid,
+      action: log.action,
+      actorType: log.actorType,
+      entityType: log.entityType,
+      entityId: log.entityId ?? null,
+      description: log.description ?? null,
+      createdAt: log.createdAt,
+      userUuid: log.user?.uuid ?? null,
+      userName: actorNameOf(log),
+      userEmail: log.user?.email ?? null,
+      storeName: log.store?.name ?? null,
+      branchName: log.storeBranch?.name ?? null,
+      ipAddress: log.ipAddress ?? null,
+      userAgent: log.userAgent ?? null,
+      requestId: log.requestId ?? null,
+      metadata: log.metadata ?? null,
+      changes: (log.changes ?? []).map((change) => ({
+        fieldName: change.fieldName,
+        oldValue: change.oldValue ?? null,
+        newValue: change.newValue ?? null,
+      })),
+      changeCount: log.changes?.length ?? 0,
+      sameRequest: sameRequest.map(toNeighbour),
+      entityHistory: sameEntity
+        .filter((fila) => fila.uuid !== log.uuid)
+        .slice(0, 25)
+        .map(toNeighbour),
+      entityTouchCount: sameEntity.length,
+    };
+  }
+
   /**
    * Catálogo de acciones que **esta tienda tiene de verdad**.
    *

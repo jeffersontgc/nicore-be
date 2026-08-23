@@ -163,6 +163,16 @@ export class LeaveRow {
   @Field(() => Date, { nullable: true }) approvedAt: Date | null;
   /** true si el permiso incluye hoy. */
   @Field(() => Boolean) isActiveToday: boolean;
+
+  /**
+   * Quién más está de permiso **autorizado** en esos mismos días.
+   *
+   * Es lo que decide un permiso y no lo que lo describe: cuatro días se
+   * autorizan sin pensar hasta que la otra persona del mostrador también los
+   * tiene, y la tienda se queda sola. Solo los autorizados: los que todavía
+   * esperan respuesta no bloquean nada.
+   */
+  @Field(() => [String]) overlappingNames: string[];
   @Field(() => [String]) allowedActions: string[];
 }
 

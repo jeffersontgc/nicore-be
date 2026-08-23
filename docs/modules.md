@@ -284,3 +284,24 @@ Queries: `attachments` (paginado), `attachment`.
 
 ### `realtime`
 `RealtimeGateway` sobre socket.io. Ver [realtime.md](./realtime.md).
+
+## Auditoría
+
+`auditLogs` lista, y **`auditLogDetail(uuid)` es la pantalla**. Va aparte de
+`auditLog`, que devuelve la entidad con sus relaciones, porque contesta otra
+pregunta: no «cuál es este registro» sino «qué pasó exactamente y qué más pasó
+alrededor».
+
+Lo que añade sobre la entidad, y por qué cada cosa:
+
+- **`sameRequest`** — lo demás que se escribió en la misma petición, agrupado
+  por `request_id`. Guardar una pantalla de configuración puede tocar tres
+  tablas; en la lista se ven como tres hechos sin relación, con el mismo
+  segundo.
+- **`entityHistory`** y **`entityTouchCount`** — qué más le ha pasado al mismo
+  objeto. Es lo que convierte «cambió el impuesto» en «cambió el impuesto por
+  tercera vez este mes», que es la pregunta que trae a alguien a auditoría.
+
+Tres consultas, no una por vecino: las dos listas se piden enteras y acotadas
+a 25. El alcance del inquilino va en el `where` de las tres, así que un
+registro de otra tienda contesta «no encontrado» en vez de revelar que existe.
