@@ -347,6 +347,14 @@ export class AccountingWriteService {
         );
       }
 
+      // El contrario de una anulación de venta no se revierte a mano: la venta
+      // seguiría anulada en operación y viva en el libro.
+      if (entry.sourceType === 'SALE_CANCEL') {
+        throw new ConflictException(
+          `El asiento ${entry.entryNumber} es la anulación de una venta y no se revierte.`,
+        );
+      }
+
       const [already]: Row[] = await manager.query(
         `SELECT entry_number FROM journal_entries
           WHERE reversed_entry_id = $1 AND status = 'POSTED'`,
@@ -358,62 +366,19 @@ export class AccountingWriteService {
         );
       }
 
-      const lines: Row[] = await manager.query(
-        `SELECT account_id::text AS account_id, debit, credit, description,
-                customer_id::text AS customer_id, supplier_id::text AS supplier_id,
-                employee_id::text AS employee_id, reference
-           FROM journal_entry_lines
-          WHERE journal_entry_id = $1
-          ORDER BY line_number`,
-        [entry.id],
-      );
-
-      const today = new Date(Date.now() - 6 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10);
-
-      const reversalId = await this.posting.write(manager, {
-        storeId: entry.storeId,
+      const reversal = await this.posting.writeReversal(manager, entry, {
         journalCode: 'MAN',
-        date: today,
         description: `Reversión de ${entry.entryNumber}: ${reason.trim()}`,
         sourceType: null,
         sourceId: null,
         reference: entry.entryNumber,
-        // Los lados cambiados: lo que era cargo pasa a abono.
-        lines: lines.map((line) => ({
-          accountId: Number(line.account_id),
-          debit: money(line.credit),
-          credit: money(line.debit),
-          description: line.description ?? undefined,
-          customerId: line.customer_id ? Number(line.customer_id) : null,
-          supplierId: line.supplier_id ? Number(line.supplier_id) : null,
-          employeeId: line.employee_id ? Number(line.employee_id) : null,
-          reference: line.reference,
-        })),
         userId,
       });
-
-      // El id lo devuelve `write`, no se busca con un `ORDER BY id DESC`: esa
-      // búsqueda por descripción encontraba el asiento equivocado si dos
-      // reversiones del mismo asiento entraban a la vez.
-      if (reversalId === null) {
+      if (reversal === null) {
         throw new ConflictException(
           'No se pudo escribir la reversión. Volvé a intentar.',
         );
       }
-
-      const [reversal]: Row[] = await manager.query(
-        `SELECT entry_number FROM journal_entries WHERE id = $1`,
-        [reversalId],
-      );
-
-      await manager.query(
-        `UPDATE journal_entries
-            SET reversed_entry_id = $2, updated_at = now()
-          WHERE id = $1`,
-        [reversalId, entry.id],
-      );
 
       // **El original se queda en `POSTED`.** Es contraintuitivo y es lo
       // correcto: revertir no borra, añade el asiento contrario. Los dos suman
@@ -433,7 +398,7 @@ export class AccountingWriteService {
       return {
         status: 'success',
         uuid,
-        message: `Asiento ${entry.entryNumber} revertido con el ${reversal.entry_number}.`,
+        message: `Asiento ${entry.entryNumber} revertido con el ${reversal.entryNumber}.`,
       };
     });
   }
@@ -1079,10 +1044,12 @@ export class AccountingWriteService {
     periodId: number;
     entryNumber: string;
     status: JournalEntryStatus;
+    sourceType: string | null;
   }> {
     const [entry]: Row[] = await manager.query(
       `SELECT id::text AS id, store_id::text AS store_id,
-              accounting_period_id::text AS period_id, entry_number, status
+              accounting_period_id::text AS period_id, entry_number, status,
+              source_type
          FROM journal_entries
         WHERE uuid = $1 AND store_id = ANY($2::bigint[])
         FOR UPDATE`,
@@ -1095,6 +1062,7 @@ export class AccountingWriteService {
       periodId: Number(entry.period_id),
       entryNumber: entry.entry_number as string,
       status: entry.status as JournalEntryStatus,
+      sourceType: entry.source_type,
     };
   }
 

@@ -1412,7 +1412,10 @@ export class AccountingViewsService {
       actions.push('POST', 'VOID');
       if (isManual) actions.push('EDIT');
     }
-    if (status === 'POSTED') actions.push('REVERSE');
+    // La anulación de una venta no se revierte a mano (ver `reverseEntry`).
+    if (status === 'POSTED' && row.source_type !== 'SALE_CANCEL') {
+      actions.push('REVERSE');
+    }
 
     return {
       uuid: row.uuid as string,

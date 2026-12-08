@@ -21,6 +21,7 @@ import { DocumentSequencesService } from './services/document-sequences.service'
 import { PlatformStoresService } from './services/platform-stores.service';
 import { StoreCatalogsViewsService } from './services/store-catalogs-views.service';
 import { StoreConfigService } from './services/store-config.service';
+import { StoreFiscalProfileService } from './services/store-fiscal-profile.service';
 import { StoresService } from './services/stores.service';
 
 /**
@@ -58,6 +59,7 @@ import { StoresService } from './services/stores.service';
   providers: [
     StoresService,
     StoreConfigService,
+    StoreFiscalProfileService,
     StoreCatalogsViewsService,
     BranchesService,
     StoresResolver,
@@ -70,6 +72,8 @@ import { StoresService } from './services/stores.service';
     StoresService,
     BranchesService,
     PlatformStoresService,
+    // Punto de entrada al régimen para los módulos fiscales futuros.
+    StoreFiscalProfileService,
     // Lo usa el cobro para numerar el recibo dentro de su transacción.
     DocumentSequencesService,
   ],

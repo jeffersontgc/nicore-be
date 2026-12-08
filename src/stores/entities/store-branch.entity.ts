@@ -65,6 +65,35 @@ export class StoreBranch {
   @Field(() => String, { nullable: true })
   phone?: string;
 
+  /**
+   * Serie de facturación (DT 09-2007). `null` = la sucursal no puede facturar.
+   * El índice único parcial `(store_id, invoice_series)` vive en la migración
+   * `1757500000000-SaleInvoicing` (TypeORM no lo declara sin `synchronize`).
+   */
+  @Column({
+    name: 'invoice_series',
+    type: 'varchar',
+    length: 5,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  invoiceSeries?: string | null;
+
+  /** Número de autorización DGI de la serie. Opcional y editable. */
+  @Column({
+    name: 'dgi_authorization_number',
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  dgiAuthorizationNumber?: string | null;
+
+  /** Fecha de la autorización, `YYYY-MM-DD`. */
+  @Column({ name: 'dgi_authorization_date', type: 'date', nullable: true })
+  @Field(() => String, { nullable: true })
+  dgiAuthorizationDate?: string | null;
+
   /** Estado de la sucursal. */
   @Column({
     name: 'status',

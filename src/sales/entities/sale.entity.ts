@@ -150,6 +150,31 @@ export class Sale {
   @Field(() => DocumentType)
   documentType: DocumentType;
 
+  /** Serie de la factura. Solo si `documentType = INVOICE`. */
+  @Column({
+    name: 'invoice_series',
+    type: 'varchar',
+    length: 5,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  invoiceSeries?: string | null;
+
+  /** Copia de la autorización DGI vigente al emitir la factura. */
+  @Column({
+    name: 'dgi_authorization_number',
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  dgiAuthorizationNumber?: string | null;
+
+  /** Fecha de la autorización copiada, `YYYY-MM-DD`. */
+  @Column({ name: 'dgi_authorization_date', type: 'date', nullable: true })
+  @Field(() => String, { nullable: true })
+  dgiAuthorizationDate?: string | null;
+
   @Column({ name: 'price_list_id', type: 'bigint', nullable: true })
   @HideField()
   priceListId?: number;

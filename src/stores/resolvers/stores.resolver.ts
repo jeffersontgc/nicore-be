@@ -29,6 +29,9 @@ import { StoreConfigView } from '../models/store-config-view';
 import { StoresPaginated } from '../models/stores';
 import { StoreCatalogsViewsService } from '../services/store-catalogs-views.service';
 import { StoreConfigService } from '../services/store-config.service';
+import { StoreFiscalProfileService } from '../services/store-fiscal-profile.service';
+import { StoreFiscalProfileView } from '../models/store-fiscal-profile-view';
+import { UpdateStoreFiscalProfileInput } from '../dto/update-store-fiscal-profile.input';
 import { StoresService } from '../services/stores.service';
 import { UpdateStoreProfileInput } from '../dto/update-store-profile.input';
 import { UpdateStoreSettingsInput } from '../dto/update-store-settings.input';
@@ -47,6 +50,7 @@ export class StoresResolver {
     private readonly storesService: StoresService,
     private readonly branchesService: BranchesService,
     private readonly config: StoreConfigService,
+    private readonly fiscalProfile: StoreFiscalProfileService,
     private readonly catalogs: StoreCatalogsViewsService,
   ) {}
 
@@ -189,6 +193,27 @@ export class StoresResolver {
     @Args('storeUuid', { type: () => String }) storeUuid: string,
   ): Promise<StoreConfigView> {
     return this.config.find(scope, storeUuid);
+  }
+
+  /** Perfil fiscal ante la DGI: régimen, categoría, retenciones, municipio. */
+  @Query(() => StoreFiscalProfileView, { name: 'storeFiscalProfile' })
+  @UseGuards(StoreOwnerGuard)
+  storeFiscalProfile(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) storeUuid: string,
+  ): Promise<StoreFiscalProfileView> {
+    return this.fiscalProfile.view(scope, storeUuid);
+  }
+
+  @Mutation(() => SuccessResponse)
+  @UseGuards(StoreOwnerGuard)
+  updateStoreFiscalProfile(
+    @Args('input') input: UpdateStoreFiscalProfileInput,
+    @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.fiscalProfile.update(input, scope, user.id, request);
   }
 
   /** Nombre, razón social, RUC y datos de contacto. */

@@ -173,6 +173,29 @@ export class CreateSaleInput {
   @Field(() => Boolean, { nullable: true })
   overLimitApproved?: boolean;
 
+  /**
+   * Pide factura (serie y consecutivo propios de la sucursal) en vez de ticket.
+   * `parkSale` lo ignora: una venta pausada no tiene comprobante.
+   */
+  @IsOptional()
+  @IsBoolean()
+  @Field(() => Boolean, { nullable: true })
+  issueInvoice?: boolean;
+
+  /** RUC del cliente para el crédito fiscal. Se normaliza y se valida. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  @Field(() => String, { nullable: true })
+  customerTaxId?: string;
+
+  /** Nombre o razón social del cliente en el comprobante. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Field(() => String, { nullable: true })
+  customerName?: string;
+
   /** Nota que sale en el ticket. */
   @IsOptional()
   @IsString()

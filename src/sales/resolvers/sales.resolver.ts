@@ -16,6 +16,8 @@ import {
   SalesPaginated,
   SalesQuotesPaginated,
 } from '../models/sales';
+import { PosInvoicing, SaleDocument } from '../models/sale-document';
+import { SaleDocumentsService } from '../services/sale-documents.service';
 import { SalesService } from '../services/sales.service';
 
 /**
@@ -29,7 +31,33 @@ import { SalesService } from '../services/sales.service';
 @Resolver(() => Sale)
 @UseGuards(GqlAuthGuard, TenantGuard)
 export class SalesResolver {
-  constructor(private readonly salesService: SalesService) {}
+  constructor(
+    private readonly salesService: SalesService,
+    private readonly saleDocuments: SaleDocumentsService,
+  ) {}
+
+  /**
+   * Si la sucursal puede ofrecer factura en el POS. Sin `StoreOwnerGuard`: la
+   * consulta el vendedor.
+   */
+  @Query(() => PosInvoicing, { name: 'posInvoicing' })
+  posInvoicing(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) _storeUuid: string,
+    @Args('branchUuid', { type: () => String }) branchUuid: string,
+  ): Promise<PosInvoicing> {
+    return this.saleDocuments.findPosInvoicing(scope, branchUuid);
+  }
+
+  /** Contenido fiscal de una venta, para imprimir y reimprimir. */
+  @Query(() => SaleDocument, { name: 'saleDocument' })
+  saleDocument(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) _storeUuid: string,
+    @Args('uuid', { type: () => String }) uuid: string,
+  ): Promise<SaleDocument> {
+    return this.saleDocuments.find(scope, uuid);
+  }
 
   /** Listado paginado de ventas. */
   @Query(() => SalesPaginated, { name: 'sales' })

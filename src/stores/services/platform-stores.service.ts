@@ -23,8 +23,10 @@ import { StoreModule as StoreModuleEntity } from '../../subscriptions/entities/s
 import { BusinessTypeModule } from '../../subscriptions/entities/business-type-module.entity';
 import { PaymentMethod } from '../../sales/entities/payment-method.entity';
 import { SuccessResponse } from '../../utils/models/success';
+import { inferPersonTypeFromRuc, resolveTaxIdForCreate } from '../../utils/ruc';
 import {
   AuditAction,
+  FiscalRegime,
   PaymentMethodType,
   StoreStatus,
   SubscriptionStatus,
@@ -64,6 +66,8 @@ interface StoreRow {
   tax_id: string | null;
   phone: string | null;
   status: StoreStatus;
+  tax_enabled: boolean;
+  fiscal_regime: FiscalRegime | null;
   business_type_name: string;
   business_type_code: string;
   owner_name: string;
@@ -179,6 +183,9 @@ export class PlatformStoresService {
              s.tax_id,
              s.phone,
              s.status,
+             COALESCE((SELECT cfg.tax_enabled FROM store_settings cfg
+                        WHERE cfg.store_id = s.id LIMIT 1), false) AS tax_enabled,
+             s.fiscal_regime                           AS fiscal_regime,
              bt.name                                   AS business_type_name,
              bt.code                                   AS business_type_code,
              TRIM(u.firstname || ' ' || u.lastname)    AS owner_name,
@@ -233,6 +240,9 @@ export class PlatformStoresService {
              s.tax_id,
              s.phone,
              s.status,
+             COALESCE((SELECT cfg.tax_enabled FROM store_settings cfg
+                        WHERE cfg.store_id = s.id LIMIT 1), false) AS tax_enabled,
+             s.fiscal_regime                           AS fiscal_regime,
              bt.name                                   AS business_type_name,
              bt.code                                   AS business_type_code,
              TRIM(u.firstname || ' ' || u.lastname)    AS owner_name,
@@ -281,6 +291,8 @@ export class PlatformStoresService {
     request?: RequestInfo,
   ): Promise<SuccessResponse> {
     const email = input.ownerEmail.toLowerCase();
+    // Falla antes de abrir la transacción: no hay nada que deshacer.
+    const taxId = resolveTaxIdForCreate(input.taxId);
 
     return this.dataSource.transaction(async (manager) => {
       const existing = await manager.getRepository(User).findOne({
@@ -340,7 +352,9 @@ export class PlatformStoresService {
           businessTypeId: businessType.id,
           name: input.name,
           legalName: input.legalName,
-          taxId: input.taxId,
+          taxId,
+          fiscalRegime: input.taxEnabled ? FiscalRegime.GENERAL : null,
+          taxpayerPersonType: inferPersonTypeFromRuc(taxId),
           email: input.email,
           phone: input.phone,
           address: input.address,
@@ -428,6 +442,99 @@ export class PlatformStoresService {
         status: 'ok',
         uuid: store.uuid,
         message: `Tienda ${store.name} creada`,
+      };
+    });
+  }
+
+  /**
+   * Enciende o apaga el cobro de IVA de una tienda.
+   *
+   * Es de Nicore y no del dueño porque reinterpreta ventas ya cobradas (ver
+   * docs/store-config.md). Encenderlo fija el régimen en GENERAL: solo ese
+   * régimen traslada IVA (R6). Apagarlo no toca el régimen.
+   */
+  async setTaxEnabled(
+    storeUuid: string,
+    taxEnabled: boolean,
+    userId: number,
+    request?: RequestInfo,
+  ): Promise<SuccessResponse> {
+    return this.dataSource.transaction(async (manager) => {
+      const store = await manager
+        .getRepository(Store)
+        // Bloquea la fila: serializa con la edición del perfil fiscal del dueño
+        // para que no quede CUOTA_FIJA con IVA encendido.
+        .findOne({
+          where: { uuid: storeUuid },
+          lock: { mode: 'pessimistic_write' },
+        });
+      if (!store) throw new NotFoundException('Esa tienda no existe.');
+
+      const settingsRepo = manager.getRepository(StoreSetting);
+      const settings =
+        (await settingsRepo.findOne({ where: { storeId: store.id } })) ??
+        settingsRepo.create({
+          uuid: uuidv4(),
+          storeId: store.id,
+          taxEnabled: false,
+          fiscalCountryCode: DEFAULT_FISCAL_COUNTRY,
+        });
+
+      const changes: Array<{
+        fieldName: string;
+        oldValue: string;
+        newValue: string;
+      }> = [];
+
+      if ((settings.taxEnabled ?? false) !== taxEnabled) {
+        changes.push({
+          fieldName: 'taxEnabled',
+          oldValue: settings.taxEnabled ? 'sí' : 'no',
+          newValue: taxEnabled ? 'sí' : 'no',
+        });
+        settings.taxEnabled = taxEnabled;
+      }
+
+      const mustSetRegime =
+        taxEnabled && store.fiscalRegime !== FiscalRegime.GENERAL;
+      if (mustSetRegime) {
+        changes.push({
+          fieldName: 'fiscalRegime',
+          oldValue: store.fiscalRegime ?? '—',
+          newValue: FiscalRegime.GENERAL,
+        });
+        store.fiscalRegime = FiscalRegime.GENERAL;
+      }
+
+      if (changes.length === 0) {
+        return { status: 'ok', uuid: store.uuid, message: 'Sin cambios.' };
+      }
+
+      if (changes.some((c) => c.fieldName === 'taxEnabled')) {
+        await settingsRepo.save(settings);
+      }
+      if (mustSetRegime) await manager.getRepository(Store).save(store);
+
+      await this.audit.record(
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'store_settings',
+          entityId: store.uuid,
+          description: taxEnabled
+            ? `Encendió el cobro de IVA de ${store.name}`
+            : `Apagó el cobro de IVA de ${store.name}`,
+          userId,
+          storeId: store.id,
+          request,
+          changes,
+        },
+        manager,
+      );
+
+      return {
+        status: 'ok',
+        uuid: store.uuid,
+        message: taxEnabled ? 'Ahora cobra IVA.' : 'Ya no cobra IVA.',
       };
     });
   }
@@ -600,6 +707,8 @@ export class PlatformStoresService {
       taxId: r.tax_id,
       phone: r.phone,
       status: r.status,
+      taxEnabled: r.tax_enabled === true,
+      fiscalRegime: r.fiscal_regime,
       businessTypeName: r.business_type_name,
       businessTypeCode: r.business_type_code,
       ownerName: r.owner_name,

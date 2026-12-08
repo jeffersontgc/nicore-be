@@ -1,6 +1,6 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
 
-import { SaleStatus } from '../../utils/enums';
+import { DocumentType, SaleStatus } from '../../utils/enums';
 
 /**
  * Lo que el punto de venta necesita en el instante en que se cobra.
@@ -21,6 +21,15 @@ export class SaleReceipt {
   @Field(() => String) saleNumber: string;
 
   @Field(() => SaleStatus) status: SaleStatus;
+
+  /** `INVOICE` si se emitió factura; en una venta pausada siempre `RECEIPT`. */
+  @Field(() => DocumentType) documentType: DocumentType;
+
+  /** Copia del cliente escrita en la venta; null si no hay. */
+  @Field(() => String, { nullable: true }) customerName: string | null;
+
+  /** RUC normalizado del cliente; null si no hay. */
+  @Field(() => String, { nullable: true }) customerTaxId: string | null;
 
   @Field(() => Float) subtotal: number;
 

@@ -609,6 +609,438 @@ const apiFalla = async (token, query, variables) => {
     ).trialBalance;
     ok('y el balance sigue cuadrando después de revertir', tb2.isBalanced === true);
 
+    // ─── G2. Anular una venta contabilizada ────────────────────────────────
+    seccion('G2. anular una venta contabilizada');
+    {
+
+    const hoy = (
+      await uno(
+        `SELECT (now() AT TIME ZONE coalesce(
+                  (SELECT timezone FROM stores WHERE id = $1),
+                  'America/Managua'))::date::text AS hoy`,
+        [tienda.id],
+      )
+    ).hoy;
+    const sucursal = await uno(
+      `SELECT uuid, id FROM store_branches
+        WHERE store_id = $1 AND is_main = true LIMIT 1`,
+      [tienda.id],
+    );
+    const vendedor = await uno(
+      `SELECT u.uuid AS uid, u.email, ut.uuid AS tid
+         FROM employees e
+         JOIN employee_users eu ON eu.employee_id = e.id
+         JOIN users u ON u.id = eu.user_id
+         JOIN users_tenants ut ON ut.user_id = u.id
+        WHERE e.store_id = $1
+        LIMIT 1`,
+      [tienda.id],
+    );
+    const cajero = jwt.sign(
+      { sub: vendedor.uid, email: vendedor.email, tid: vendedor.tid },
+      SECRET,
+      { expiresIn: '3h' },
+    );
+    const metodoEfectivo = await uno(
+      `SELECT uuid FROM payment_methods
+        WHERE store_id = $1 AND is_active = true AND type = 'CASH' LIMIT 1`,
+      [tienda.id],
+    );
+    const metodoTarjeta = await uno(
+      `SELECT uuid FROM payment_methods
+        WHERE store_id = $1 AND is_active = true AND type = 'CARD' LIMIT 1`,
+      [tienda.id],
+    );
+    const variante = await uno(
+      `SELECT pv.id, pv.uuid, pv.base_price
+         FROM product_variants pv
+         JOIN products p ON p.id = pv.product_id
+         JOIN inventory_balances ib
+           ON ib.product_variant_id = pv.id AND ib.store_branch_id = $2
+        WHERE p.store_id = $1 AND pv.base_price >= 10 AND ib.quantity >= 50
+        ORDER BY pv.id LIMIT 1`,
+      [tienda.id, sucursal.id],
+    );
+    const clienteFiado = await uno(
+      `SELECT c.uuid, c.id
+         FROM customers c
+         JOIN customer_credit_accounts a ON a.customer_id = c.id
+        WHERE c.store_id = $1
+          AND coalesce(a.credit_limit, 0) - coalesce(a.current_balance, 0) >= 50
+        ORDER BY c.id LIMIT 1`,
+      [tienda.id],
+    );
+    ok(
+      'hay con qué vender: efectivo, tarjeta, una variante con existencia y un cliente con fiado',
+      !!(metodoEfectivo && metodoTarjeta && variante && clienteFiado),
+      JSON.stringify({ metodoEfectivo, metodoTarjeta, variante, clienteFiado }),
+    );
+
+    const sesionAbierta = await uno(
+      `SELECT cs.id FROM cash_register_sessions cs
+         JOIN cash_registers cr ON cr.id = cs.cash_register_id
+        WHERE cr.store_id = $1 AND cs.status = 'OPEN' LIMIT 1`,
+      [tienda.id],
+    );
+    if (!sesionAbierta) {
+      const caja = await uno(
+        `SELECT uuid FROM cash_registers WHERE store_id = $1 AND is_active = true LIMIT 1`,
+        [tienda.id],
+      );
+      await api(
+        cajero,
+        `mutation O($input: OpenCashSessionInput!) {
+           openCashSession(input: $input) { status }
+         }`,
+        {
+          input: {
+            storeUuid: tienda.uuid,
+            cashRegisterUuid: caja.uuid,
+            openingAmount: 2000,
+          },
+        },
+      );
+    }
+
+    const barrer = () =>
+      api(
+        dueno,
+        `mutation P($s: String!, $f: String!, $t: String!) {
+           postAccountingEntries(storeUuid: $s, from: $f, to: $t) { __typename }
+         }`,
+        { s: tienda.uuid, f: DESDE, t: hoy },
+      );
+    const foto = async () => {
+      const r = await api(
+        dueno,
+        `query F($s: String!, $f: String!, $t: String!) {
+           incomeStatement(storeUuid: $s, from: $f, to: $t) {
+             revenue costOfGoods netResult
+           }
+           balanceSheet(storeUuid: $s, from: $f, to: $t) {
+             assets liabilities equity
+           }
+           trialBalance(storeUuid: $s, from: $f, to: $t) { isBalanced }
+         }`,
+        { s: tienda.uuid, f: DESDE, t: hoy },
+      );
+      return r;
+    };
+    const vender = (opciones) =>
+      api(
+        cajero,
+        `mutation V($input: CreateSaleInput!) {
+           createSale(input: $input) { uuid saleNumber status }
+         }`,
+        {
+          input: {
+            storeUuid: tienda.uuid,
+            branchUuid: sucursal.uuid,
+            items: [{ variantUuid: variante.uuid, quantity: 3 }],
+            ...opciones,
+          },
+        },
+      ).then((d) => d.createSale);
+    const anular = (uuid, motivo = 'Auditoría: anulación de prueba') =>
+      api(
+        cajero,
+        `mutation C($input: CancelSaleInput!) {
+           cancelSale(input: $input) { status }
+         }`,
+        { input: { storeUuid: tienda.uuid, uuid, reason: motivo } },
+      );
+    const idDe = async (uuid) =>
+      (await uno(`SELECT id, status, sale_number FROM sales WHERE uuid = $1`, [uuid]));
+    const existencia = () =>
+      num(
+        `SELECT coalesce(quantity, 0) FROM inventory_balances
+          WHERE product_variant_id = $1 AND store_branch_id = $2`,
+        [variante.id, sucursal.id],
+      );
+    const cuentaCancelaciones = (saleId) =>
+      num(
+        `SELECT count(*) FROM journal_entries
+          WHERE store_id = $1 AND source_type = 'SALE_CANCEL' AND source_id = $2::text`,
+        [tienda.id, saleId],
+      );
+    const asientosDeLaVenta = (saleId) =>
+      num(
+        `SELECT count(*) FROM journal_entries
+          WHERE store_id = $1 AND source_id = $2::text
+            AND source_type IN ('SALE', 'SALE_CANCEL')`,
+        [tienda.id, saleId],
+      );
+    const reembolsos = (saleNumber) =>
+      num(
+        `SELECT count(*) FROM cash_movements
+          WHERE movement_type = 'REFUND' AND description LIKE '%' || $1 || '%'`,
+        [saleNumber],
+      );
+
+    // 1. Contabilizada, pago mixto (efectivo + tarjeta + fiado).
+    await barrer();
+    const antes = await foto();
+    const mixta = await vender({
+      customerUuid: clienteFiado.uuid,
+      creditAmount: 10,
+      payments: [
+        { paymentMethodUuid: metodoTarjeta.uuid, amount: 10 },
+        { paymentMethodUuid: metodoEfectivo.uuid, amount: 100000 },
+      ],
+    });
+    ok('la venta de pago mixto se registra', !!mixta?.uuid, JSON.stringify(mixta));
+    const ventaMixta = await idDe(mixta.uuid);
+    await barrer();
+    const original = await uno(
+      `SELECT id, status FROM journal_entries
+        WHERE store_id = $1 AND source_type = 'SALE' AND source_id = $2::text`,
+      [tienda.id, ventaMixta.id],
+    );
+    ok('el barrido la contabiliza', !!original, JSON.stringify(original));
+
+    await anular(mixta.uuid);
+    ok(
+      'anularla deja la venta CANCELLED',
+      (await idDe(mixta.uuid)).status === 'CANCELLED',
+    );
+    const reverso = await uno(
+      `SELECT je.id, je.status, je.reversed_entry_id, je.entry_date::text AS fecha,
+              j.code AS diario
+         FROM journal_entries je
+         JOIN accounting_journals j ON j.id = je.journal_id
+        WHERE je.store_id = $1 AND je.source_type = 'SALE_CANCEL'
+          AND je.source_id = $2::text`,
+      [tienda.id, ventaMixta.id],
+    );
+    ok(
+      'hay UN asiento SALE_CANCEL, POSTED, en el diario VEN',
+      (await cuentaCancelaciones(ventaMixta.id)) === 1 &&
+        reverso?.status === 'POSTED' &&
+        reverso?.diario === 'VEN',
+      JSON.stringify(reverso),
+    );
+    ok(
+      'enlazado al original por `reversed_entry_id`',
+      !!reverso && String(reverso.reversed_entry_id) === String(original.id),
+      JSON.stringify(reverso),
+    );
+    ok(
+      'y con la fecha de hoy en la tienda',
+      reverso?.fecha === hoy,
+      `${reverso?.fecha} vs ${hoy}`,
+    );
+    ok(
+      'el original sigue POSTED',
+      (await uno(`SELECT status FROM journal_entries WHERE id = $1`, [original.id]))
+        .status === 'POSTED',
+    );
+    const sinNetear = await filas(
+      `SELECT account_id, customer_id,
+              sum(round(debit * 100) - round(credit * 100)) AS neto
+         FROM journal_entry_lines
+        WHERE journal_entry_id = ANY($1::bigint[])
+        GROUP BY account_id, customer_id
+       HAVING sum(round(debit * 100) - round(credit * 100)) <> 0`,
+      [[original.id, reverso?.id ?? 0]],
+    );
+    ok(
+      'original + reverso netean a cero por cuenta (y por cliente en el fiado)',
+      sinNetear.length === 0,
+      JSON.stringify(sinNetear),
+    );
+
+    const despues = await foto();
+    ok(
+      'el estado de resultados queda como antes de la venta',
+      igual(antes.incomeStatement.revenue, despues.incomeStatement.revenue) &&
+        igual(antes.incomeStatement.costOfGoods, despues.incomeStatement.costOfGoods) &&
+        igual(antes.incomeStatement.netResult, despues.incomeStatement.netResult),
+      `${JSON.stringify(antes.incomeStatement)} vs ${JSON.stringify(despues.incomeStatement)}`,
+    );
+    ok(
+      'el balance general queda como antes de la venta',
+      igual(antes.balanceSheet.assets, despues.balanceSheet.assets) &&
+        igual(antes.balanceSheet.liabilities, despues.balanceSheet.liabilities) &&
+        igual(antes.balanceSheet.equity, despues.balanceSheet.equity),
+      `${JSON.stringify(antes.balanceSheet)} vs ${JSON.stringify(despues.balanceSheet)}`,
+    );
+    ok('y la balanza cuadra', despues.trialBalance.isBalanced === true);
+
+    // 2. Idempotencia y reversas manuales.
+    ok(
+      'anular dos veces falla con «ya estaba anulada»',
+      /ya estaba anulada/.test((await apiFalla(
+        cajero,
+        `mutation C($input: CancelSaleInput!) { cancelSale(input: $input) { status } }`,
+        {
+          input: {
+            storeUuid: tienda.uuid,
+            uuid: mixta.uuid,
+            reason: 'Auditoría: segunda anulación',
+          },
+        },
+      )) ?? ''),
+    );
+    const totalAntes = await num(
+      `SELECT count(*) FROM journal_entries WHERE store_id = $1`,
+      [tienda.id],
+    );
+    await barrer();
+    ok(
+      'ni la segunda anulación ni un nuevo barrido duplican reversos',
+      (await cuentaCancelaciones(ventaMixta.id)) === 1 &&
+        (await num(`SELECT count(*) FROM journal_entries WHERE store_id = $1`, [
+          tienda.id,
+        ])) === totalAntes,
+    );
+    const uuidOriginal = (
+      await uno(`SELECT uuid FROM journal_entries WHERE id = $1`, [original.id])
+    ).uuid;
+    const uuidReverso = (
+      await uno(`SELECT uuid FROM journal_entries WHERE id = $1`, [reverso.id])
+    ).uuid;
+    const revertirA = (uuid) =>
+      apiFalla(
+        dueno,
+        `mutation R($s: String!, $u: String!, $r: String!) {
+           reverseJournalEntry(storeUuid: $s, uuid: $u, reason: $r) { status }
+         }`,
+        { s: tienda.uuid, u: uuid, r: 'Auditoría: reversa manual' },
+      );
+    ok(
+      'revertir a mano el original dice que ya está revertido',
+      /ya está revertido/.test((await revertirA(uuidOriginal)) ?? ''),
+    );
+    const rechazo = await revertirA(uuidReverso);
+    ok(
+      'revertir a mano la anulación de una venta se rechaza',
+      /anulación de una venta/.test(rechazo ?? ''),
+      String(rechazo),
+    );
+
+    // 3. Anulada antes de contabilizar: el libro no se entera.
+    const noContab = await vender({
+      payments: [{ paymentMethodUuid: metodoEfectivo.uuid, amount: 100000 }],
+    });
+    const ventaNoContab = await idDe(noContab.uuid);
+    await anular(noContab.uuid);
+    await barrer();
+    ok(
+      'una venta anulada antes de contabilizar no genera ningún asiento',
+      (await asientosDeLaVenta(ventaNoContab.id)) === 0,
+    );
+
+    // 4. Período de hoy cerrado: la anulación falla entera.
+    const cerrable = await vender({
+      payments: [{ paymentMethodUuid: metodoEfectivo.uuid, amount: 100000 }],
+    });
+    const ventaCerrable = await idDe(cerrable.uuid);
+    await barrer();
+    const periodoHoy = await uno(
+      `SELECT id, status FROM accounting_periods
+        WHERE store_id = $1 AND $2::date BETWEEN start_date AND end_date`,
+      [tienda.id, hoy],
+    );
+    const existenciaAntes = await existencia();
+    const reembolsosAntes = await reembolsos(ventaCerrable.sale_number);
+    try {
+      await db.query(
+        `UPDATE accounting_periods SET status = 'CLOSED' WHERE id = $1`,
+        [periodoHoy.id],
+      );
+      const falla = await apiFalla(
+        cajero,
+        `mutation C($input: CancelSaleInput!) { cancelSale(input: $input) { status } }`,
+        {
+          input: {
+            storeUuid: tienda.uuid,
+            uuid: cerrable.uuid,
+            reason: 'Auditoría: período cerrado',
+          },
+        },
+      );
+      ok(
+        'con el período de hoy cerrado la anulación falla con un mensaje claro',
+        /período contable/.test(falla ?? ''),
+        String(falla),
+      );
+      ok(
+        'y no persiste nada: venta, existencia, reembolso y asiento intactos',
+        (await idDe(cerrable.uuid)).status !== 'CANCELLED' &&
+          (await existencia()) === existenciaAntes &&
+          (await reembolsos(ventaCerrable.sale_number)) === reembolsosAntes &&
+          (await cuentaCancelaciones(ventaCerrable.id)) === 0,
+      );
+    } finally {
+      await db.query(
+        `UPDATE accounting_periods SET status = $2::accounting_period_status
+          WHERE id = $1`,
+        [periodoHoy.id, periodoHoy.status],
+      );
+    }
+    await anular(cerrable.uuid, 'Auditoría: limpieza tras el período cerrado');
+    ok(
+      'con el período reabierto la anulación sí pasa',
+      (await idDe(cerrable.uuid)).status === 'CANCELLED' &&
+        (await cuentaCancelaciones(ventaCerrable.id)) === 1,
+    );
+
+    // 5. Con devoluciones, no se anula.
+    const conDevolucion = await vender({
+      payments: [{ paymentMethodUuid: metodoEfectivo.uuid, amount: 100000 }],
+    });
+    const ventaDev = await idDe(conDevolucion.uuid);
+    const itemDev = await uno(
+      `SELECT uuid FROM sale_items WHERE sale_id = $1 LIMIT 1`,
+      [ventaDev.id],
+    );
+    await api(
+      cajero,
+      `mutation D($input: CreateSaleReturnInput!) {
+         createSaleReturn(input: $input) { status }
+       }`,
+      {
+        input: {
+          storeUuid: tienda.uuid,
+          saleUuid: conDevolucion.uuid,
+          reason: 'Auditoría: devolución previa',
+          lines: [{ saleItemUuid: itemDev.uuid, quantity: 1 }],
+          refundMethodUuid: metodoEfectivo.uuid,
+        },
+      },
+    );
+    await barrer();
+    const estadoDev = (await idDe(conDevolucion.uuid)).status;
+    const existenciaDev = await existencia();
+    const asientosDev = await asientosDeLaVenta(ventaDev.id);
+    const fallaDev = await apiFalla(
+      cajero,
+      `mutation C($input: CancelSaleInput!) { cancelSale(input: $input) { status } }`,
+      {
+        input: {
+          storeUuid: tienda.uuid,
+          uuid: conDevolucion.uuid,
+          reason: 'Auditoría: anular con devolución',
+        },
+      },
+    );
+    ok(
+      'anular una venta con devoluciones falla pidiendo otra devolución',
+      /ya tiene devoluciones/.test(fallaDev ?? ''),
+      String(fallaDev),
+    );
+    ok(
+      'y no persiste nada: estado, existencia y asientos igual',
+      (await idDe(conDevolucion.uuid)).status === estadoDev &&
+        estadoDev !== 'CANCELLED' &&
+        (await existencia()) === existenciaDev &&
+        (await asientosDeLaVenta(ventaDev.id)) === asientosDev &&
+        (await cuentaCancelaciones(ventaDev.id)) === 0,
+      `${estadoDev}`,
+    );
+
+    }
+
     // ─── H. Los saldos de las cuentas ──────────────────────────────────────
     seccion('H. los saldos de las cuentas');
 

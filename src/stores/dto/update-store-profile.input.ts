@@ -1,12 +1,5 @@
 import { Field, InputType } from '@nestjs/graphql';
-import {
-  IsEmail,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Length,
-  Matches,
-} from 'class-validator';
+import { IsEmail, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 
 /**
  * Los datos de la tienda que el dueño mantiene.
@@ -33,15 +26,13 @@ export class UpdateStoreProfileInput {
   legalName?: string;
 
   /**
-   * RUC o cédula. Se admite con guiones porque es como está impreso en el
-   * papel, y obligar a teclearlo sin ellos es pedirle al dueño que traduzca.
+   * RUC o cédula. Se admite al teclear con guiones, espacios o minúsculas
+   * (como está impreso en el papel) y se guarda normalizado. El formato de 14
+   * caracteres lo valida el servicio, solo cuando el valor cambia.
    */
   @IsOptional()
   @IsString()
   @Length(0, 30)
-  @Matches(/^[0-9A-Za-z-]*$/, {
-    message: 'El RUC solo lleva números, letras y guiones.',
-  })
   @Field(() => String, { nullable: true })
   taxId?: string;
 

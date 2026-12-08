@@ -155,7 +155,15 @@ acordarse de un caso especial.
 
 La reversión se asienta **con la fecha de hoy** y no con la del original: si el
 período del original ya se declaró, meter el contrario ahí cambiaría un mes
-cerrado.
+cerrado. "Hoy" es la fecha en la zona de la tienda (`stores.timezone`).
+
+**Anular una venta contabilizada** (`cancelSale`) escribe el contrario de su
+asiento `SALE` en la misma transacción: diario `VEN`, `source_type =
+'SALE_CANCEL'`, `source_id` = id de la venta, enlazado por `reversed_entry_id`.
+Si el período de hoy no está abierto, la anulación falla entera. Una venta sin
+asiento no genera nada, y el contrario de una anulación no se revierte a mano. Una venta con
+devoluciones (`PARTIALLY_REFUNDED`/`REFUNDED`) no se anula: se registra otra
+devolución.
 
 ## Los informes
 

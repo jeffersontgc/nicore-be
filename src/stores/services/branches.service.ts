@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Not, Repository } from 'typeorm';
+import { DataSource, In, Not, QueryFailedError, Repository } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
@@ -15,6 +15,7 @@ import { AuditAction, BranchStatus } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
 import { PriceList } from '../../products/entities/price-list.entity';
 import { Tax } from '../../products/entities/tax.entity';
+import { todayInTimeZone } from '../fiscal/fiscal-profile.rules';
 import { PaymentMethod } from '../../sales/entities/payment-method.entity';
 import { BranchSetting } from '../entities/branch-setting.entity';
 import { Store } from '../entities/store.entity';
@@ -26,6 +27,19 @@ import {
   UpdateBranchInput,
   UpdateBranchSettingsInput,
 } from '../dto/branch.input';
+
+const INVOICE_SERIES_PATTERN = /^[A-Z0-9]{1,5}$/;
+/** V = ticket, NC = nota de crédito, PAUSA = ventas pausadas: chocarían o confundirían. */
+const RESERVED_INVOICE_SERIES = ['V', 'NC', 'PAUSA'];
+const UNIQUE_VIOLATION_CODE = '23505';
+const INVOICE_SERIES_INVALID =
+  'La serie lleva de 1 a 5 letras o números (V, NC y PAUSA están reservadas).';
+const INVOICE_SERIES_LOCKED =
+  'Esta serie ya emitió facturas y no se puede cambiar.';
+const AUTHORIZATION_DATE_NEEDS_NUMBER =
+  'La fecha de autorización va junto con su número.';
+const AUTHORIZATION_DATE_IN_FUTURE =
+  'La fecha de autorización no puede ser futura.';
 
 /**
  * Alta, edición y configuración de sucursales.
@@ -44,6 +58,12 @@ import {
  *    documentos: dos sucursales con el mismo código emiten facturas que
  *    colisionan.
  */
+interface BranchChange {
+  fieldName: string;
+  oldValue: string;
+  newValue: string;
+}
+
 @Injectable()
 export class BranchesService {
   constructor(
@@ -203,11 +223,166 @@ export class BranchesService {
       branch.phone = phone || undefined;
     }
 
+    const nextSeries = await this.resolveInvoiceSeries(input, branch, changes);
+    await this.applyAuthorization(input, branch, changes);
+
     if (changes.length === 0) {
       return { status: 'ok', uuid: input.uuid, message: 'Sin cambios' };
     }
 
+    await this.saveBranchWithAudit(
+      branch,
+      changes,
+      nextSeries,
+      userId,
+      request,
+    );
+
+    return { status: 'ok', uuid: input.uuid, message: 'Sucursal actualizada' };
+  }
+
+  /**
+   * Normaliza y valida la serie (E10, E11) y la deja puesta en `branch`.
+   * Devuelve la serie resultante, o `undefined` si no se tocó.
+   */
+  private async resolveInvoiceSeries(
+    input: UpdateBranchInput,
+    branch: StoreBranch,
+    changes: BranchChange[],
+  ): Promise<string | null | undefined> {
+    if (input.invoiceSeries === undefined) return undefined;
+    const series = input.invoiceSeries.trim().toUpperCase() || null;
+    if (series === (branch.invoiceSeries ?? null)) return undefined;
+
+    if (
+      series !== null &&
+      (!INVOICE_SERIES_PATTERN.test(series) ||
+        RESERVED_INVOICE_SERIES.includes(series))
+    ) {
+      throw new BadRequestException(INVOICE_SERIES_INVALID);
+    }
+    if (series !== null) {
+      await this.assertInvoiceSeriesIsFree(branch.storeId, series, branch.id);
+    }
+    changes.push({
+      fieldName: 'invoiceSeries',
+      oldValue: branch.invoiceSeries ?? '',
+      newValue: series ?? '',
+    });
+    branch.invoiceSeries = series;
+    return series;
+  }
+
+  /** Número y fecha de autorización DGI (E9, E12). Siempre editables. */
+  private async applyAuthorization(
+    input: UpdateBranchInput,
+    branch: StoreBranch,
+    changes: BranchChange[],
+  ): Promise<void> {
+    if (input.dgiAuthorizationNumber !== undefined) {
+      const number = input.dgiAuthorizationNumber.trim() || null;
+      if (number !== (branch.dgiAuthorizationNumber ?? null)) {
+        changes.push({
+          fieldName: 'dgiAuthorizationNumber',
+          oldValue: branch.dgiAuthorizationNumber ?? '',
+          newValue: number ?? '',
+        });
+        branch.dgiAuthorizationNumber = number;
+      }
+    }
+
+    if (input.dgiAuthorizationDate !== undefined) {
+      const date = input.dgiAuthorizationDate;
+      if (date !== null)
+        await this.assertAuthorizationDateNotFuture(branch, date);
+      if (date !== (branch.dgiAuthorizationDate ?? null)) {
+        changes.push({
+          fieldName: 'dgiAuthorizationDate',
+          oldValue: branch.dgiAuthorizationDate ?? '',
+          newValue: date ?? '',
+        });
+        branch.dgiAuthorizationDate = date;
+      }
+    }
+
+    if (branch.dgiAuthorizationDate && !branch.dgiAuthorizationNumber) {
+      throw new BadRequestException(AUTHORIZATION_DATE_NEEDS_NUMBER);
+    }
+  }
+
+  private async assertAuthorizationDateNotFuture(
+    branch: StoreBranch,
+    date: string,
+  ): Promise<void> {
+    const parsed = new Date(`${date}T00:00:00Z`);
+    // `toISOString` lanza RangeError con una fecha inválida (2026-13-45).
+    const isRealDate =
+      !Number.isNaN(parsed.getTime()) &&
+      parsed.toISOString().slice(0, 10) === date;
+    if (!isRealDate) {
+      throw new BadRequestException(AUTHORIZATION_DATE_IN_FUTURE);
+    }
+    const store = await this.storesRepo.findOne({
+      where: { id: branch.storeId },
+      select: { id: true, timezone: true },
+    });
+    // Fechas ISO: la comparación de texto es la cronológica.
+    if (date > todayInTimeZone(store?.timezone ?? 'America/Managua')) {
+      throw new BadRequestException(AUTHORIZATION_DATE_IN_FUTURE);
+    }
+  }
+
+  /**
+   * Guarda con la sucursal bloqueada. Si la serie cambia, comprueba bajo el
+   * bloqueo que no se haya emitido ya una factura (E8): el checkout lee la
+   * serie con `FOR SHARE`, así que no puede emitir la primera a mitad de esto.
+   */
+  private async saveBranchWithAudit(
+    branch: StoreBranch,
+    changes: BranchChange[],
+    nextSeries: string | null | undefined,
+    userId: number,
+    request?: RequestInfo,
+  ): Promise<void> {
+    try {
+      await this.persistBranch(branch, changes, nextSeries, userId, request);
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (error.driverError as { code?: string } | undefined)?.code ===
+          UNIQUE_VIOLATION_CODE &&
+        nextSeries
+      ) {
+        throw new ConflictException(
+          `La serie ${nextSeries} ya la usa otra sucursal.`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async persistBranch(
+    branch: StoreBranch,
+    changes: BranchChange[],
+    nextSeries: string | null | undefined,
+    userId: number,
+    request?: RequestInfo,
+  ): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
+      const [locked] = await manager.query<
+        Array<{ invoice_series: string | null }>
+      >(
+        `SELECT invoice_series FROM store_branches WHERE id = $1 FOR NO KEY UPDATE`,
+        [branch.id],
+      );
+      if (nextSeries !== undefined && nextSeries !== locked?.invoice_series) {
+        const [issued] = await manager.query<Array<{ one: number }>>(
+          `SELECT 1 AS one FROM document_sequences
+            WHERE store_branch_id = $1 AND document_type = 'INVOICE'`,
+          [branch.id],
+        );
+        if (issued) throw new BadRequestException(INVOICE_SERIES_LOCKED);
+      }
       await manager.getRepository(StoreBranch).save(branch);
       await this.audit.record(
         {
@@ -223,8 +398,6 @@ export class BranchesService {
         manager,
       );
     });
-
-    return { status: 'ok', uuid: input.uuid, message: 'Sucursal actualizada' };
   }
 
   // ─── Abrir y cerrar ─────────────────────────────────────────────────────────
@@ -508,6 +681,23 @@ export class BranchesService {
   }
 
   // ─── Helpers internos ───────────────────────────────────────────────────────
+
+  /** E11. Incluye sucursales borradas: el índice único no mira `deleted_at`. */
+  private async assertInvoiceSeriesIsFree(
+    storeId: number,
+    series: string,
+    exceptId: number,
+  ): Promise<void> {
+    const taken = await this.branchesRepo.findOne({
+      where: { storeId, invoiceSeries: series, id: Not(exceptId) },
+      withDeleted: true,
+    });
+    if (taken) {
+      throw new ConflictException(
+        `La serie ${series} ya la usa la sucursal ${taken.name}.`,
+      );
+    }
+  }
 
   private async assertCodeIsFree(
     storeId: number,

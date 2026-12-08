@@ -9,6 +9,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { PostingService } from '../../accounting/services/posting.service';
 import { CashRegisterSession } from '../../cash-registers/entities/cash-register-session.entity';
 import { CashSessionsService } from '../../cash-registers/services/cash-sessions.service';
 import { CustomerCreditService } from '../../customers/services/customer-credit.service';
@@ -24,6 +25,7 @@ import {
   SaleSource,
   SaleStatus,
 } from '../../utils/enums';
+import { RUC_FORMAT_MESSAGE, isValidRuc, normalizeRuc } from '../../utils/ruc';
 import { Sale } from '../entities/sale.entity';
 import { SaleDiscount } from '../entities/sale-discount.entity';
 import { SaleItem } from '../entities/sale-item.entity';
@@ -31,9 +33,21 @@ import { SaleItemTax } from '../entities/sale-item-tax.entity';
 import { SalePayment } from '../entities/sale-payment.entity';
 import { CancelSaleInput, CreateSaleInput } from '../dto/create-sale.input';
 import { SaleReceipt } from '../models/sale-receipt';
+import { InvoiceIssuerService } from './invoice-issuer.service';
 
 /** Redondeo a dos decimales, que es como se guarda el dinero. */
 const money = (value: number): number => Math.round(value * 100) / 100;
+
+const CUSTOMER_TAX_ID_REQUIRES_NAME =
+  'Para registrar el RUC del cliente hace falta su nombre o razón social.';
+const INVOICE_CANCEL_SAME_DAY_ONLY =
+  'Una factura de otro día no se anula: registrá una devolución, que emite la nota de crédito.';
+
+/** Copia del cliente que se escribe en la venta (snapshot fiscal). */
+interface CustomerSnapshot {
+  taxId: string | null;
+  name: string | null;
+}
 
 /** Contexto de la tienda que hace falta para calcular una venta. */
 interface SaleContext {
@@ -114,6 +128,8 @@ export class CheckoutService {
     private readonly inventory: InventoryPostingService,
     private readonly credit: CustomerCreditService,
     private readonly sessions: CashSessionsService,
+    private readonly posting: PostingService,
+    private readonly invoiceIssuer: InvoiceIssuerService,
   ) {}
 
   // ─── Cobrar ───────────────────────────────────────────────────────────────
@@ -180,18 +196,56 @@ export class CheckoutService {
       }
     }
 
+    // El RUC tecleado se valida antes de abrir la transacción: es un error del
+    // cajero y no hay por qué tomar bloqueos para rechazarlo.
+    const typedTaxId = this.normalizeTypedTaxId(input.customerTaxId);
+    const typedName = input.customerName?.trim() || null;
+    if (typedTaxId && !typedName && !input.customerUuid) {
+      throw new BadRequestException(CUSTOMER_TAX_ID_REQUIRES_NAME);
+    }
+
     return this.dataSource.transaction(async (manager) => {
       const customerId = input.customerUuid
         ? await this.customerId(manager, ctx.storeId, input.customerUuid)
         : undefined;
 
-      const saleNumber = await this.sequences.next(
+      // La serie se lee con `FOR SHARE` y antes de reservar el número: si la
+      // factura no se puede emitir, no se consume ningún correlativo.
+      const invoice =
+        input.issueInvoice === true
+          ? await this.invoiceIssuer.resolve(
+              manager,
+              ctx.storeId,
+              ctx.branchId,
+              { lock: true },
+            )
+          : null;
+      if (invoice && !invoice.isAvailable) {
+        throw new BadRequestException(invoice.unavailableReason);
+      }
+
+      const customer = await this.resolveCustomerSnapshot(
         manager,
-        ctx.storeId,
-        ctx.branchId,
-        DocumentType.RECEIPT,
-        'V-',
+        customerId,
+        typedTaxId,
+        typedName,
       );
+
+      const saleNumber = invoice
+        ? await this.sequences.next(
+            manager,
+            ctx.storeId,
+            ctx.branchId,
+            DocumentType.INVOICE,
+            `${invoice.series}-`,
+          )
+        : await this.sequences.next(
+            manager,
+            ctx.storeId,
+            ctx.branchId,
+            DocumentType.RECEIPT,
+            'V-',
+          );
 
       const sale = await manager.save(
         manager.create(Sale, {
@@ -205,7 +259,12 @@ export class CheckoutService {
           saleNumber,
           source: SaleSource.POS,
           status: this.resolveStatus(due, onCredit),
-          documentType: DocumentType.RECEIPT,
+          documentType: invoice ? DocumentType.INVOICE : DocumentType.RECEIPT,
+          invoiceSeries: invoice?.series ?? null,
+          dgiAuthorizationNumber: invoice?.dgiAuthorizationNumber ?? null,
+          dgiAuthorizationDate: invoice?.dgiAuthorizationDate ?? null,
+          customerName: customer.name ?? undefined,
+          customerTaxId: customer.taxId ?? undefined,
           currencyCode: ctx.currencyCode,
           exchangeRate: 1,
           subtotal: totals.subtotal,
@@ -280,6 +339,9 @@ export class CheckoutService {
     tenantId: number,
     input: CreateSaleInput,
   ): Promise<SaleReceipt> {
+    // `issueInvoice`, `customerTaxId` y `customerName` se ignoran a propósito:
+    // una pausada sigue siendo DRAFT / PAUSA- / RECEIPT y los datos fiscales se
+    // vuelven a preguntar al retomarla.
     const ctx = await this.loadContext(scope, input.branchUuid);
     const lines = await this.priceLines(ctx, input);
     const totals = this.sumTotals(lines);
@@ -379,6 +441,14 @@ export class CheckoutService {
     }
 
     return this.dataSource.transaction(async (manager) => {
+      // Bloqueo de la fila antes de leer: cierra la doble anulación concurrente
+      // y la carrera con el barrido contable. Va aparte del `findOne` porque
+      // este lleva relaciones y Postgres rechaza `FOR UPDATE` sobre un outer join.
+      await manager.query(
+        `SELECT id FROM sales WHERE uuid = $1 AND store_id = $2 FOR UPDATE`,
+        [input.uuid, this.singleStoreId(scope)],
+      );
+
       const sale = await manager.findOne(Sale, {
         where: { uuid: input.uuid, storeId: this.singleStoreId(scope) },
         relations: { items: { productVariant: { product: true } } },
@@ -394,6 +464,16 @@ export class CheckoutService {
         );
       }
 
+      // Lo ya devuelto se revertiría dos veces (libro, inventario y caja).
+      if (
+        sale.status === SaleStatus.PARTIALLY_REFUNDED ||
+        sale.status === SaleStatus.REFUNDED
+      ) {
+        throw new BadRequestException(
+          'Esta venta ya tiene devoluciones. Registrá otra devolución en vez de anularla.',
+        );
+      }
+
       const session = sale.cashSessionId
         ? await manager.findOne(CashRegisterSession, {
             where: { id: sale.cashSessionId },
@@ -405,6 +485,23 @@ export class CheckoutService {
           'Esa venta es de un turno ya cerrado. Para deshacerla hay que registrar una devolución.',
         );
       }
+
+      if (
+        sale.documentType === DocumentType.INVOICE &&
+        !(await this.isSameDayInBranchZone(manager, sale.id))
+      ) {
+        throw new BadRequestException(INVOICE_CANCEL_SAME_DAY_ONLY);
+      }
+
+      // Si la venta ya estaba contabilizada, su asiento se revierte aquí mismo:
+      // si falla (p. ej. período cerrado), la venta no queda anulada.
+      await this.posting.reverseSaleEntry(manager, {
+        storeId: sale.storeId,
+        saleId: sale.id,
+        saleNumber: sale.saleNumber,
+        reason: input.reason.trim(),
+        userId,
+      });
 
       // Vuelve al estante.
       for (const item of sale.items ?? []) {
@@ -989,6 +1086,76 @@ export class CheckoutService {
     return row?.name ?? 'el cliente';
   }
 
+  /**
+   * ¿La venta se completó hoy, en la zona horaria de su sucursal?
+   *
+   * Va en SQL porque la zona vive en `branch_settings` / `stores` y la
+   * comparación de fechas locales es de la base, no de Node.
+   */
+  private async isSameDayInBranchZone(
+    manager: EntityManager,
+    saleId: number,
+  ): Promise<boolean> {
+    const [row] = await manager.query<Array<{ is_same_day: boolean }>>(
+      `SELECT (coalesce(sa.completed_at, sa.created_at)
+                  AT TIME ZONE coalesce(NULLIF(bs.timezone, ''), st.timezone))::date
+                = (now() AT TIME ZONE coalesce(NULLIF(bs.timezone, ''), st.timezone))::date
+                AS is_same_day
+         FROM sales sa
+         JOIN stores st ON st.id = sa.store_id
+         LEFT JOIN branch_settings bs ON bs.store_branch_id = sa.store_branch_id
+        WHERE sa.id = $1`,
+      [saleId],
+    );
+    return row?.is_same_day === true;
+  }
+
+  /** RUC tecleado en el POS: vacío = ausente; si no cumple el formato, E5. */
+  private normalizeTypedTaxId(raw: string | undefined): string | null {
+    const normalized = normalizeRuc(raw?.trim() ?? '');
+    if (normalized.length === 0) return null;
+    if (!isValidRuc(normalized)) {
+      throw new BadRequestException(RUC_FORMAT_MESSAGE);
+    }
+    return normalized;
+  }
+
+  /**
+   * Copia del cliente para la venta: lo tecleado manda; si no, la ficha del
+   * cliente registrado (su RUC solo si es válido: un valor legado no se imprime).
+   */
+  private async resolveCustomerSnapshot(
+    manager: EntityManager,
+    customerId: number | undefined,
+    typedTaxId: string | null,
+    typedName: string | null,
+  ): Promise<CustomerSnapshot> {
+    let registered: CustomerSnapshot = { taxId: null, name: null };
+    if (customerId) {
+      const [row] = await manager.query<
+        Array<{ tax_id: string | null; name: string | null }>
+      >(
+        `SELECT tax_id,
+                left(coalesce(NULLIF(business_name, ''),
+                         NULLIF(btrim(concat_ws(' ', firstname, lastname)), '')), 255) AS name
+           FROM customers WHERE id = $1`,
+        [customerId],
+      );
+      const storedTaxId = row?.tax_id ? normalizeRuc(row.tax_id) : '';
+      registered = {
+        taxId: isValidRuc(storedTaxId) ? storedTaxId : null,
+        name: row?.name ?? null,
+      };
+    }
+
+    const taxId = typedTaxId ?? registered.taxId;
+    const name = typedName ?? registered.name;
+    if (taxId && !name) {
+      throw new BadRequestException(CUSTOMER_TAX_ID_REQUIRES_NAME);
+    }
+    return { taxId, name };
+  }
+
   /** Lo que esta venta metió en la gaveta, para poder sacarlo al anularla. */
   private async cashTakenBySale(
     manager: EntityManager,
@@ -1029,6 +1196,9 @@ export class CheckoutService {
       uuid: sale.uuid,
       saleNumber: sale.saleNumber,
       status: sale.status,
+      documentType: sale.documentType,
+      customerName: sale.customerName ?? null,
+      customerTaxId: sale.customerTaxId ?? null,
       subtotal: Number(sale.subtotal),
       discountTotal: Number(sale.discountTotal),
       taxTotal: Number(sale.taxTotal),

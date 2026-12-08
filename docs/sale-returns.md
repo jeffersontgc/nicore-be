@@ -26,6 +26,14 @@ ofrece las dos:
 La regla práctica: si el vendedor se equivocó al cobrar hace cinco minutos, es
 una anulación. Si el cliente vuelve mañana con el material, es una devolución.
 
+**Facturas (`INVOICE`).** Una factura solo se anula **el mismo día**, contado en
+la zona horaria de la sucursal (`coalesce(branch_settings.timezone,
+stores.timezone)`), además de pedir turno abierto: un turno puede cruzar la
+medianoche y aun así la factura de ayer no se anula, se **devuelve**, y eso emite
+la nota de crédito `NC-…`, que apunta a la factura original por `sale_id`. La
+regla no aplica a los tickets. Imprimir la nota de crédito con formato fiscal
+queda pendiente (ver `dgi-nicaragua.md`).
+
 ## A dónde va la plata
 
 Es la única decisión de fondo del módulo, y no la toma la pantalla. Si la venta

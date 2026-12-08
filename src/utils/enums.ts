@@ -53,6 +53,30 @@ export enum StoreStatus {
   SUSPENDED = 'SUSPENDED',
 }
 
+/**
+ * Régimen del contribuyente ante la DGI. Ver docs/taxes.md.
+ *
+ * Los valores van en español porque son términos legales sin traducción fiel
+ * (excepción a "identificadores en inglés").
+ */
+export enum FiscalRegime {
+  GENERAL = 'GENERAL',
+  CUOTA_FIJA = 'CUOTA_FIJA',
+}
+
+/** Persona natural o jurídica, según la DGI. */
+export enum TaxpayerPersonType {
+  NATURAL = 'NATURAL',
+  JURIDICA = 'JURIDICA',
+}
+
+/** Categoría de contribuyente; define la tasa del pago mínimo definitivo. */
+export enum TaxpayerSize {
+  GRANDE = 'GRANDE',
+  PRINCIPAL = 'PRINCIPAL',
+  RESTO = 'RESTO',
+}
+
 export enum BranchStatus {
   ACTIVE = 'ACTIVE',
   INACTIVE = 'INACTIVE',
@@ -607,6 +631,9 @@ registerEnumType(UserStatus, { name: 'UserStatus' });
 registerEnumType(UserTenantStatus, { name: 'UserTenantStatus' });
 registerEnumType(PosTemplate, { name: 'PosTemplate' });
 registerEnumType(StoreStatus, { name: 'StoreStatus' });
+registerEnumType(FiscalRegime, { name: 'FiscalRegime' });
+registerEnumType(TaxpayerPersonType, { name: 'TaxpayerPersonType' });
+registerEnumType(TaxpayerSize, { name: 'TaxpayerSize' });
 registerEnumType(BranchStatus, { name: 'BranchStatus' });
 registerEnumType(RoleScope, { name: 'RoleScope' });
 registerEnumType(SessionStatus, { name: 'SessionStatus' });

@@ -7,13 +7,14 @@ si se comisiona quedaban como los dejó el alta que hace Nicore, y corregir un
 teléfono mal escrito pasaba por pedir que lo tocaran en la base. Un negocio que
 se muda de local o que decide dejar de fiar no puede depender de eso.
 
-## Cuatro grupos, y el corte no es estético
+## Cinco grupos, y el corte no es estético
 
 | Grupo | Quién lo cambia | Por qué |
 |---|---|---|
 | Datos del negocio: nombre, razón social, RUC, correo, teléfono, dirección | El dueño | Los tiene mal escritos quien los escribió; nada de lo ya registrado depende de ellos |
 | Operación: fiado, límite, comisiones, existencia negativa | El dueño | Es la decisión de cómo se vende, y cambia de aquí en adelante |
 | La plantilla del punto de venta | El dueño | Es presentación pura: no cambia qué se puede hacer ni cómo se calcula nada |
+| Perfil fiscal: régimen, tipo de persona, categoría, agente retenedor, municipio, inicio de operaciones | El dueño | Es información que el dueño conoce y hoy no la lee ningún cálculo; no reinterpreta el pasado |
 | Zona horaria, moneda, cobra impuesto | **Nicore** | **Reinterpretan el pasado**, no solo el futuro |
 
 El último grupo es el que importa entender. La zona horaria es con la que se
@@ -39,6 +40,32 @@ configuración de la tienda no es cosa de un vendedor.
 | `storeConfig(storeUuid)` | Todo en un objeto plano: los datos, los ajustes, los valores por defecto con nombre y cuánta historia hay detrás |
 | `updateStoreProfile` | Nombre, razón social, RUC y contacto |
 | `updateStoreSettings` | Fiado, límite, comisiones y existencia negativa |
+| `storeFiscalProfile(storeUuid)` | El perfil fiscal: régimen, tipo de persona, categoría, retenedor, municipio, inicio de operaciones; RUC y razón social en solo lectura, `taxEnabled`, tasa de PMD de hoy (zona de la tienda), `isPmdExempt` e `isComplete` |
+| `updateStoreFiscalProfile` | Mantiene el perfil fiscal. Lo que no viene no cambia; un perfil declarado no vuelve a «sin declarar». Valida la coherencia (R1-R4, ver `taxes.md`) sobre el estado final |
+
+**Facturación por sucursal.** `updateBranch` (solo dueño) también guarda
+`invoiceSeries`, `dgiAuthorizationNumber` y `dgiAuthorizationDate`. La serie (1 a 5
+letras o números; `V`, `NC` y `PAUSA` reservadas) es única en la tienda y no se
+puede cambiar ni quitar después de emitir la primera factura; la autorización es
+opcional y siempre editable (la fecha no puede ser futura ni ir sin número).
+Detalle en [sales-history.md](./sales-history.md).
+
+El RUC y la razón social siguen editándose con `updateStoreProfile`. El RUC se
+normaliza (mayúsculas, sin guiones ni espacios) y se valida a 14 caracteres
+**solo cuando cambia**: un RUC viejo inválido no bloquea editar el teléfono.
+
+### Desde el console
+
+`setPlatformStoreTaxEnabled(storeUuid, taxEnabled)` (detrás de
+`PlatformAdminGuard`) enciende o apaga el cobro de IVA. Antes de esto el único
+punto que escribía `tax_enabled` era el alta de la tienda; ahora Nicore puede
+corregirlo después. Encenderlo fija `fiscal_regime = GENERAL`; apagarlo no toca
+el régimen. Queda auditado. `PlatformStoreRow` ahora trae `taxEnabled` y
+`fiscalRegime`.
+
+Backend: `StoreFiscalProfileService.findByStoreId(storeId)`, exportado por
+`StoresModule`, es la puerta para que los módulos fiscales (factura,
+liquidación, retenciones) pregunten el régimen.
 
 Son **dos mutaciones y no una** porque son dos decisiones distintas: los datos
 los corrige quien los tiene mal; la operación la cambia quien decide cómo se

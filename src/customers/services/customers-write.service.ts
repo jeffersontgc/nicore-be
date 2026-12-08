@@ -11,6 +11,7 @@ import { TenantScope } from '../../common/tenant/tenant-scope';
 import { PriceList } from '../../products/entities/price-list.entity';
 import { CustomerStatus, CustomerType } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
+import { resolveTaxIdChange, resolveTaxIdForCreate } from '../../utils/ruc';
 import { Customer } from '../entities/customer.entity';
 import { CustomerAddress } from '../entities/customer-address.entity';
 import { CustomerCreditAccount } from '../entities/customer-credit-account.entity';
@@ -72,7 +73,7 @@ export class CustomersWriteService {
           lastname: input.lastname?.trim() || undefined,
           businessName: input.businessName?.trim() || undefined,
           identityDocument: input.identityDocument?.trim() || undefined,
-          taxId: input.taxId?.trim() || undefined,
+          taxId: resolveTaxIdForCreate(input.taxId),
           email: input.email?.trim() || undefined,
           phone: input.phone?.trim() || undefined,
           priceListId,
@@ -124,6 +125,8 @@ export class CustomersWriteService {
       // TypeORM, y entonces borrar un correo desde la pantalla no borraría nada.
       const trimmed = (value: string): string | null => value.trim() || null;
 
+      const taxIdChange = resolveTaxIdChange(input.taxId, customer.taxId);
+
       const patch: Record<string, unknown> = {
         ...(input.firstname !== undefined && {
           firstname: trimmed(input.firstname),
@@ -137,7 +140,7 @@ export class CustomersWriteService {
         ...(input.identityDocument !== undefined && {
           identityDocument: trimmed(input.identityDocument),
         }),
-        ...(input.taxId !== undefined && { taxId: trimmed(input.taxId) }),
+        ...(taxIdChange.changed && { taxId: taxIdChange.value }),
         ...(input.email !== undefined && { email: trimmed(input.email) }),
         ...(input.phone !== undefined && { phone: trimmed(input.phone) }),
         ...(input.status !== undefined && { status: input.status }),

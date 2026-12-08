@@ -1,5 +1,9 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
-import { StoreStatus, SubscriptionStatus } from '../../utils/enums';
+import {
+  FiscalRegime,
+  StoreStatus,
+  SubscriptionStatus,
+} from '../../utils/enums';
 
 /**
  * Una fila del listado de tiendas del console.
@@ -29,6 +33,14 @@ export class PlatformStoreRow {
 
   @Field(() => StoreStatus)
   status: StoreStatus;
+
+  /** Si la tienda cobra IVA. Lo ajusta Nicore. */
+  @Field(() => Boolean)
+  taxEnabled: boolean;
+
+  /** Régimen ante la DGI; nulo = sin declarar. */
+  @Field(() => FiscalRegime, { nullable: true })
+  fiscalRegime?: FiscalRegime | null;
 
   /** Giro del negocio. */
   @Field(() => String)

@@ -53,6 +53,39 @@ El régimen fiscal no. Es de la persona jurídica, y dos sucursales de la misma
 tienda no pueden estar en regímenes distintos. Hacerlo configurable por sucursal
 solo permitiría construir un estado imposible.
 
+### Régimen fiscal vs `tax_enabled`
+
+`stores.fiscal_regime` (`GENERAL` / `CUOTA_FIJA` / `NULL` = sin declarar) es lo
+que la tienda **declara** ante la DGI; `tax_enabled` sigue siendo lo único que
+**lee el checkout**. Las dos se mantienen coherentes con reglas, sin mover
+permisos: el régimen lo declara el dueño y `tax_enabled` lo ajusta Nicore.
+
+| Regla | Condición |
+|---|---|
+| R1 | `CUOTA_FIJA` ⇒ persona `NATURAL` |
+| R2 | `CUOTA_FIJA` ⇒ no es agente retenedor |
+| R3 | `CUOTA_FIJA` ⇒ `tax_enabled = false` (si cobra IVA, Nicore lo apaga primero) |
+| R4 | `CUOTA_FIJA` ⇒ categoría `RESTO` |
+| R6 | `setPlatformStoreTaxEnabled(true)` fija `GENERAL` en la misma transacción; apagarlo no toca el régimen |
+
+`GENERAL` con `tax_enabled = false` es válido (vende solo exentos). La
+migración dejó `GENERAL` donde `tax_enabled = true` y `NULL` en el resto: no se
+adivina `CUOTA_FIJA`. El patrón del RUC no se cruza con el tipo de persona
+(confianza media; hay extranjeros residentes): solo se sugiere.
+
+**La tarifa de IR no se guarda ni se deriva de la persona.** La tabla
+progresiva aplica por ingresos brutos anuales hasta C$12 millones, no por ser
+persona natural; el 30% fijo aplica por encima. La calculará el módulo de IR
+anual a partir de los ingresos del período.
+
+**PMD**: `GRANDE` 3%, `PRINCIPAL` 2%, `RESTO` 1%; `null` si el régimen no es
+`GENERAL`. Exento si `año(período) − año(inicio de operaciones) < 3` (año fiscal
+enero-diciembre); sin fecha de inicio no hay exención. Reglas puras en
+`src/stores/fiscal/fiscal-profile.rules.ts`.
+
+**RUC**: 14 caracteres, `^[A-Z][0-9]{13}$` (jurídica) o `^[0-9]{13}[A-Z]$`
+(natural), normalizado. Helper `src/utils/ruc.ts`.
+
 ## 2. El precio del estante ya incluye el impuesto
 
 Es donde se rompen los puntos de venta mal hechos.
@@ -95,6 +128,25 @@ IVA 15%            5.87
 Exento           120.00
 Total            165.00
 ```
+
+## Desglose en la factura (provisional)
+
+`saleDocument` calcula al leer, sin columnas nuevas:
+
+- `taxableBase` = Σ `sale_items.subtotal` de las líneas con alguna fila en
+  `sale_item_taxes`; `exemptBase` = Σ de las demás («Exento / no gravado»).
+  `taxableBase + exemptBase = sales.subtotal`.
+- `taxes[]` = `sale_item_taxes` agrupado por (`tax_name`, `tax_rate`), con su base
+  y su monto.
+- `showsTaxBreakdown = taxTotal > 0 || régimen GENERAL`: una tienda de cuota fija
+  nunca imprime «IVA C$0.00» y su factura es simplificada (solo total). Una tienda
+  sin régimen declarado solo emite ticket.
+
+Limitaciones (gap 7 de `dgi-nicaragua.md`): una línea sin impuesto puede ser
+exenta, exonerada, de exportación al 0 % o de una tienda con `tax_enabled = false`
+y todas se rotulan igual; un impuesto con tasa 0 cuenta como gravado; con varias
+tasas por línea, Σ `taxes[].amount` puede diferir 0,01 de `taxTotal` por el
+redondeo por parte.
 
 ## Cómo se le pregunta al dueño
 

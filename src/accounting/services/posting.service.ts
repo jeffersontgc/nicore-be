@@ -346,6 +346,17 @@ export class PostingService {
         continue;
       }
 
+      // Re-chequeo con bloqueo: si la venta se anuló entre el SELECT del barrido
+      // y este punto, no se contabiliza (la anulación espera o ya commiteó).
+      const [current]: Row[] = await manager.query(
+        `SELECT status FROM sales WHERE id = $1 FOR UPDATE`,
+        [row.id],
+      );
+      if (!current || current.status === 'CANCELLED') {
+        skipped += 1;
+        continue;
+      }
+
       const written = await this.write(manager, {
         storeId,
         journalCode: 'VEN',
@@ -1450,6 +1461,141 @@ export class PostingService {
     await this.linkSource(manager, input.sourceType, input.sourceId, entryId);
 
     return entryId;
+  }
+
+  /**
+   * Escribe el contrario de un asiento: las mismas líneas con cargos y abonos
+   * cambiados, fechado hoy en la zona de la tienda, y enlazado al original por
+   * `reversed_entry_id`. No valida estado ni "ya revertido": eso es del
+   * llamador, porque la política difiere (error en la reversa manual, no-op en
+   * la anulación de una venta).
+   *
+   * Devuelve `null` si `write` no insertó (el índice único ya tenía ese origen).
+   */
+  async writeReversal(
+    manager: EntityManager,
+    original: { id: number; storeId: number; entryNumber: string },
+    input: {
+      journalCode: string;
+      description: string;
+      sourceType: string | null;
+      sourceId: string | null;
+      reference: string | null;
+      userId: number;
+    },
+  ): Promise<{ id: number; entryNumber: string } | null> {
+    const lines: Row[] = await manager.query(
+      `SELECT account_id::text AS account_id, debit, credit, description,
+              customer_id::text AS customer_id, supplier_id::text AS supplier_id,
+              employee_id::text AS employee_id, reference
+         FROM journal_entry_lines
+        WHERE journal_entry_id = $1
+        ORDER BY line_number`,
+      [original.id],
+    );
+
+    const today = await this.setup.todayInStore(original.storeId, manager);
+
+    const reversalId = await this.write(manager, {
+      storeId: original.storeId,
+      journalCode: input.journalCode,
+      date: today,
+      description: input.description,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      reference: input.reference,
+      // Los lados cambiados: lo que era cargo pasa a abono.
+      lines: lines.map((line) => ({
+        accountId: Number(line.account_id),
+        debit: money(line.credit),
+        credit: money(line.debit),
+        description: line.description ?? undefined,
+        customerId: line.customer_id ? Number(line.customer_id) : null,
+        supplierId: line.supplier_id ? Number(line.supplier_id) : null,
+        employeeId: line.employee_id ? Number(line.employee_id) : null,
+        reference: line.reference,
+      })),
+      userId: input.userId,
+    });
+    if (reversalId === null) return null;
+
+    await manager.query(
+      `UPDATE journal_entries
+          SET reversed_entry_id = $2, updated_at = now()
+        WHERE id = $1`,
+      [reversalId, original.id],
+    );
+    const [reversal]: Row[] = await manager.query(
+      `SELECT entry_number FROM journal_entries WHERE id = $1`,
+      [reversalId],
+    );
+
+    return { id: reversalId, entryNumber: reversal.entry_number as string };
+  }
+
+  /**
+   * Revierte el asiento `SALE` de una venta que se anula, con el `manager` de
+   * la anulación para que sea atómico con ella.
+   *
+   * Devuelve `null` cuando no hay nada que revertir: la venta no se
+   * contabilizó, ya estaba revertida o ya existía su `SALE_CANCEL`.
+   */
+  async reverseSaleEntry(
+    manager: EntityManager,
+    input: {
+      storeId: number;
+      saleId: number;
+      saleNumber: string;
+      reason: string;
+      userId: number;
+    },
+  ): Promise<{ id: number; entryNumber: string } | null> {
+    const [original]: Row[] = await manager.query(
+      `SELECT id::text AS id, entry_number, status
+         FROM journal_entries
+        WHERE store_id = $1 AND source_type = 'SALE' AND source_id = $2::text
+          FOR UPDATE`,
+      [input.storeId, input.saleId],
+    );
+    if (!original) return null;
+
+    if (original.status !== 'POSTED') {
+      throw new ConflictException(
+        `El asiento ${original.entry_number} de esta venta está en ${original.status}; revisalo en contabilidad antes de anular.`,
+      );
+    }
+
+    const [alreadyReversed]: Row[] = await manager.query(
+      `SELECT 1 AS found FROM journal_entries
+        WHERE reversed_entry_id = $1 AND status = 'POSTED'`,
+      [Number(original.id)],
+    );
+    if (alreadyReversed) return null;
+
+    const today = await this.setup.todayInStore(input.storeId, manager);
+    const period = await this.setup.ensurePeriod(manager, input.storeId, today);
+    if (period.status !== AccountingPeriodStatus.OPEN) {
+      throw new ConflictException(
+        `No se puede anular: el período contable de ${today} está cerrado. Pedile al contador que lo reabra.`,
+      );
+    }
+
+    return this.writeReversal(
+      manager,
+      {
+        id: Number(original.id),
+        storeId: input.storeId,
+        entryNumber: original.entry_number as string,
+      },
+      {
+        journalCode: 'VEN',
+        description: `Anulación de la venta ${input.saleNumber}: ${input.reason}`,
+        sourceType: 'SALE_CANCEL',
+        sourceId: String(input.saleId),
+        reference: input.saleNumber,
+        userId: input.userId,
+      },
+    );
   }
 
   /** Deja el documento apuntando a su asiento, cuando la tabla lo permite. */

@@ -12,6 +12,7 @@ import { AuditWriterService } from '../../audit/services/audit-writer.service';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { AuditAction, PosTemplate, StoreStatus } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
+import { resolveTaxIdChange } from '../../utils/ruc';
 import { UpdateStoreProfileInput } from '../dto/update-store-profile.input';
 import { UpdateStoreSettingsInput } from '../dto/update-store-settings.input';
 import { StoreSetting } from '../entities/store-setting.entity';
@@ -190,7 +191,7 @@ export class StoreConfigService {
     // deja el valor, lo segundo lo borra. Tratarlos igual haría que guardar el
     // formulario con un campo oculto sin tocar borrase el dato.
     const apply = (
-      field: 'name' | 'legalName' | 'taxId' | 'email' | 'phone' | 'address',
+      field: 'name' | 'legalName' | 'email' | 'phone' | 'address',
       raw: string | undefined,
       { required = false }: { required?: boolean } = {},
     ): void => {
@@ -212,7 +213,16 @@ export class StoreConfigService {
 
     apply('name', input.name, { required: true });
     apply('legalName', input.legalName);
-    apply('taxId', input.taxId);
+    const taxIdChange = resolveTaxIdChange(input.taxId, store.taxId);
+    if (taxIdChange.changed) {
+      changes.push({
+        fieldName: 'taxId',
+        oldValue: store.taxId ?? '—',
+        newValue: taxIdChange.value ?? '—',
+      });
+      // `null` y no `undefined`: TypeORM omite `undefined` y vaciar no borraría.
+      store.taxId = taxIdChange.value;
+    }
     apply('email', input.email);
     apply('phone', input.phone);
     apply('address', input.address);
