@@ -278,6 +278,8 @@ export enum DocumentType {
    * nombrarlo por teléfono —"la entrega ENT-000123"—.
    */
   DELIVERY = 'DELIVERY',
+  /** Constancia de retención IR en la fuente (`RET-`). Serie por tienda. */
+  IR_WITHHOLDING = 'IR_WITHHOLDING',
 }
 
 export enum CashSessionStatus {
@@ -414,6 +416,10 @@ export enum SupplierTransactionType {
   RETURN = 'RETURN',
   ADJUSTMENT = 'ADJUSTMENT',
   REVERSAL = 'REVERSAL',
+  /** Retención IR hecha al proveedor al pagarle: baja lo que se le debe. */
+  WITHHOLDING = 'WITHHOLDING',
+  /** Retención IR anulada: vuelve lo que se le debe. */
+  WITHHOLDING_VOID = 'WITHHOLDING_VOID',
 }
 
 export enum CommissionRuleType {
@@ -930,3 +936,47 @@ registerEnumType(AttendanceStatus, { name: 'AttendanceStatus' });
 registerEnumType(LeaveStatus, { name: 'LeaveStatus' });
 registerEnumType(EmployeeDocumentType, { name: 'EmployeeDocumentType' });
 registerEnumType(SettlementStatus, { name: 'SettlementStatus' });
+
+/* ─── Retenciones IR en la fuente ─────────────────────────────────────── */
+
+export enum IrWithholdingStatus {
+  ACTIVE = 'ACTIVE',
+  VOIDED = 'VOIDED',
+}
+
+export enum IrWithholdingSourceType {
+  PURCHASE = 'PURCHASE',
+  EXPENSE = 'EXPENSE',
+}
+
+/** Por qué la tienda no puede retener. */
+export enum IrWithholdingDisabledReason {
+  /** Perfil fiscal sin "agente retenedor". */
+  NOT_WITHHOLDING_AGENT = 'NOT_WITHHOLDING_AGENT',
+  /** Régimen sin declarar o cuota fija. */
+  NOT_GENERAL_REGIME = 'NOT_GENERAL_REGIME',
+  /** El RUC de la tienda no es válido. */
+  INVALID_STORE_RUC = 'INVALID_STORE_RUC',
+}
+
+/** Qué hacer con la retención de un documento. */
+export enum IrWithholdingSuggestion {
+  APPLY = 'APPLY',
+  BELOW_MINIMUM = 'BELOW_MINIMUM',
+  SUPPLIER_CUOTA_FIJA = 'SUPPLIER_CUOTA_FIJA',
+  SUPPLIER_EXEMPT = 'SUPPLIER_EXEMPT',
+  MISSING_PARTY_ID = 'MISSING_PARTY_ID',
+}
+
+export enum IrWithholdingMovement {
+  WITHHELD = 'WITHHELD',
+  VOIDED = 'VOIDED',
+}
+
+registerEnumType(IrWithholdingStatus, { name: 'IrWithholdingStatus' });
+registerEnumType(IrWithholdingSourceType, { name: 'IrWithholdingSourceType' });
+registerEnumType(IrWithholdingDisabledReason, {
+  name: 'IrWithholdingDisabledReason',
+});
+registerEnumType(IrWithholdingSuggestion, { name: 'IrWithholdingSuggestion' });
+registerEnumType(IrWithholdingMovement, { name: 'IrWithholdingMovement' });

@@ -509,6 +509,8 @@ export class ExpenseViewsService {
         LEFT JOIN employees emp    ON emp.id = e.employee_id
         LEFT JOIN users crt        ON crt.id = e.created_by
         LEFT JOIN users apr        ON apr.id = e.approved_by
+        LEFT JOIN ir_withholdings irw ON irw.expense_id = e.id
+                                     AND irw.status = 'ACTIVE'
         LEFT JOIN LATERAL (
           SELECT count(*) AS line_count,
                  -- Las categorías se resumen en una cadena para que la fila se
@@ -544,7 +546,11 @@ export class ExpenseViewsService {
              e.vendor_tax_id, e.vendor_name, e.tax_adjustment,
              e.vat_credit_status::text AS vat_credit_status,
              items.categories, items.line_count,
-             e.subtotal, e.tax_total, e.total, e.paid_total,
+             e.subtotal, e.tax_total, e.total, e.paid_total, e.withheld_amount,
+             irw.uuid::text AS ir_uuid, irw.withholding_number AS ir_number,
+             irw.code AS ir_code, irw.rate AS ir_rate,
+             irw.base_amount AS ir_base_amount, irw.amount AS ir_amount,
+             irw.withheld_on::text AS ir_withheld_on,
              e.outstanding_amount AS outstanding,
              CASE WHEN e.due_date IS NOT NULL AND e.outstanding_amount > 0
                   THEN (CURRENT_DATE - e.due_date) END AS days_overdue,
@@ -580,6 +586,18 @@ export class ExpenseViewsService {
     vatCreditStatus: row.vat_credit_status as VatCreditStatus,
     total: num(row.total),
     paidTotal: num(row.paid_total),
+    withheldAmount: num(row.withheld_amount),
+    irWithholding: row.ir_uuid
+      ? {
+          uuid: row.ir_uuid,
+          number: row.ir_number as string,
+          code: row.ir_code as string,
+          rate: Number(row.ir_rate),
+          baseAmount: Number(row.ir_base_amount),
+          amount: Number(row.ir_amount),
+          withheldOn: row.ir_withheld_on as string,
+        }
+      : null,
     outstanding: num(row.outstanding),
     daysOverdue: maybeNum(row.days_overdue),
     createdByName: row.created_by_name,

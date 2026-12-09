@@ -16,6 +16,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
+import { IrWithholdingInput } from '../../ir-withholdings/dto/ir-withholding.input';
 import { MAX_VAT_ROUNDING_ADJUSTMENT } from '../../stores/fiscal/purchase-vat.rules';
 
 /* ─── Orden de compra ──────────────────────────────────────────────────── */
@@ -322,6 +323,16 @@ export class CreatePurchaseInvoiceInput {
   @Field(() => String, { nullable: true })
   paymentMethodUuid?: string;
 
+  /**
+   * Retención IR en la fuente. Nulo = no retener. Se calcula en el servidor
+   * sobre la base sin IVA; ver `IrWithholdingInput`.
+   */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IrWithholdingInput)
+  @Field(() => IrWithholdingInput, { nullable: true })
+  irWithholding?: IrWithholdingInput;
+
   @IsOptional()
   @IsString()
   @Length(1, 2000)
@@ -351,7 +362,9 @@ export class PayPurchaseInput {
   uuid: string;
 
   @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0.01)
+  // 0 solo vale junto a `irWithholding` (registrar la retención sin pagar);
+  // el servicio rechaza amount < 0.01 cuando no viene retención.
+  @Min(0)
   @Field(() => Float)
   amount: number;
 
@@ -365,6 +378,16 @@ export class PayPurchaseInput {
   @Length(1, 255)
   @Field(() => String, { nullable: true })
   reference?: string;
+
+  /**
+   * Retención IR en la fuente. Nulo = no retener. Se calcula en el servidor
+   * sobre la base sin IVA; ver `IrWithholdingInput`.
+   */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => IrWithholdingInput)
+  @Field(() => IrWithholdingInput, { nullable: true })
+  irWithholding?: IrWithholdingInput;
 }
 
 /* ─── Devolución ───────────────────────────────────────────────────────── */

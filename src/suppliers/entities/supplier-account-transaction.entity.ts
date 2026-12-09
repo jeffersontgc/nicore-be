@@ -76,6 +76,11 @@ export class SupplierAccountTransaction {
   @Field(() => PurchaseReturn, { nullable: true })
   purchaseReturn?: Relation<PurchaseReturn>;
 
+  /** FK interna a la retención IR que originó el movimiento. */
+  @Column({ name: 'ir_withholding_id', type: 'bigint', nullable: true })
+  @HideField()
+  irWithholdingId?: number;
+
   /** Tipo de transacción sobre la cuenta del proveedor. */
   @Column({
     name: 'transaction_type',

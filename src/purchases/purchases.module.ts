@@ -14,6 +14,7 @@ import { PurchasesResolver } from './resolvers/purchases.resolver';
 import { PurchasesService } from './services/purchases.service';
 import { CashRegistersModule } from '../cash-registers/cash-registers.module';
 import { InventoryModule } from '../inventory/inventory.module';
+import { IrWithholdingsModule } from '../ir-withholdings/ir-withholdings.module';
 import { ProductsModule } from '../products/products.module';
 import { StoresModule } from '../stores/stores.module';
 import { SuppliersModule } from '../suppliers/suppliers.module';
@@ -40,6 +41,7 @@ import { PurchaseViewsService } from './services/purchase-views.service';
 @Module({
   imports: [
     InventoryModule,
+    IrWithholdingsModule,
     SuppliersModule,
     CashRegistersModule,
     StoresModule,

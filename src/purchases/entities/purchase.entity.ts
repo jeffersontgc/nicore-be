@@ -247,7 +247,18 @@ export class Purchase {
   @Field(() => Float)
   paidTotal: number;
 
-  /** Monto a crédito con el proveedor. */
+  /** Retención IR hecha al proveedor (activa); baja lo pendiente. */
+  @Column({
+    name: 'withheld_amount',
+    type: 'numeric',
+    precision: 15,
+    scale: 2,
+    default: 0,
+  })
+  @Field(() => Float)
+  withheldAmount: number;
+
+  /** Monto a crédito con el proveedor: total − pagado − retenido. */
   @Column({
     name: 'credit_amount',
     type: 'numeric',

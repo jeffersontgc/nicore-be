@@ -234,6 +234,87 @@ export class SupplierAccountService {
     await this.writeBalance(manager, input.account.id, balanceAfter);
   }
 
+  /**
+   * Baja la deuda por una retención IR hecha al proveedor al pagarle.
+   *
+   * Tipo propio y no un abono: no salió dinero hacia el proveedor, se retuvo
+   * para la DGI. El estado de cuenta tiene que distinguirlo.
+   */
+  async withhold(
+    manager: EntityManager,
+    input: {
+      account: LockedSupplierAccount;
+      amount: number;
+      purchaseId: number;
+      irWithholdingId: number;
+      userId: number;
+      reference?: string;
+    },
+  ): Promise<void> {
+    await this.writeWithholdingMovement(
+      manager,
+      input,
+      SupplierTransactionType.WITHHOLDING,
+      Number((input.account.currentBalance - input.amount).toFixed(2)),
+    );
+  }
+
+  /** Sube la deuda otra vez: la retención se anuló o se reemitió más chica. */
+  async unwithhold(
+    manager: EntityManager,
+    input: {
+      account: LockedSupplierAccount;
+      amount: number;
+      purchaseId: number;
+      irWithholdingId: number;
+      userId: number;
+      reference?: string;
+    },
+  ): Promise<void> {
+    await this.writeWithholdingMovement(
+      manager,
+      input,
+      SupplierTransactionType.WITHHOLDING_VOID,
+      Number((input.account.currentBalance + input.amount).toFixed(2)),
+    );
+  }
+
+  private async writeWithholdingMovement(
+    manager: EntityManager,
+    input: {
+      account: LockedSupplierAccount;
+      amount: number;
+      purchaseId: number;
+      irWithholdingId: number;
+      userId: number;
+      reference?: string;
+    },
+    transactionType: SupplierTransactionType,
+    balanceAfter: number,
+  ): Promise<void> {
+    if (input.amount <= 0) {
+      throw new BadRequestException(
+        'El monto de la retención tiene que ser mayor que cero.',
+      );
+    }
+
+    await manager.save(
+      manager.create(SupplierAccountTransaction, {
+        uuid: uuidv4(),
+        supplierAccountId: input.account.id,
+        purchaseId: input.purchaseId,
+        irWithholdingId: input.irWithholdingId,
+        transactionType,
+        amount: input.amount,
+        balanceAfter,
+        reference: input.reference,
+        createdBy: input.userId,
+      }),
+    );
+
+    await this.writeBalance(manager, input.account.id, balanceAfter);
+  }
+
   private async writeBalance(
     manager: EntityManager,
     accountId: number,

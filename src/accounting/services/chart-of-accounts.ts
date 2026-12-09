@@ -6,7 +6,7 @@ import {
 /**
  * El plan de cuentas con el que arranca una tienda.
  *
- * Es un plan de comercio pequeño, no un catálogo fiscal completo: veintiocho
+ * Es un plan de comercio pequeño, no un catálogo fiscal completo: veintinueve
  * cuentas que cubren lo que un POS genera de verdad —vender, cobrar, comprar,
  * pagar, fiar y arquear la caja— y nada más. Un plan de doscientas cuentas
  * vacías no hace la contabilidad más correcta, hace el mayor ilegible.
@@ -129,6 +129,14 @@ export const CHART: SeedAccount[] = [
     'El impuesto pagado en compras y gastos, que se resta del que se cobró.',
   ),
   leaf(
+    '1106',
+    'Anticipos y retenciones de IR',
+    Type.ASSET,
+    Balance.DEBIT,
+    '11',
+    'Lo que retuvieron a la tienda y se acredita al anticipo de IR o al PMD.',
+  ),
+  leaf(
     '1109',
     'Partidas por clasificar',
     Type.ASSET,
@@ -208,7 +216,7 @@ export const CHART: SeedAccount[] = [
     Type.LIABILITY,
     Balance.CREDIT,
     '21',
-    'Lo retenido a terceros. Se asienta a mano.',
+    'Lo retenido a proveedores. Lo asienta el motor desde las constancias de retención.',
   ),
   leaf(
     '2105',
@@ -481,6 +489,11 @@ export const MAPPINGS: Array<{
     description: 'El impuesto pagado en compras y gastos.',
   },
   {
+    code: 'IR_ADVANCE',
+    account: '1106',
+    description: 'Lo que le retuvieron a la tienda, acreditable contra el IR.',
+  },
+  {
     code: 'UNCLASSIFIED',
     account: '1109',
     description: 'Las entradas y salidas de gaveta sin motivo.',
@@ -499,6 +512,11 @@ export const MAPPINGS: Array<{
     code: 'VAT_PAYABLE',
     account: '2103',
     description: 'El impuesto cobrado en las ventas.',
+  },
+  {
+    code: 'IR_WITHHOLDING_PAYABLE',
+    account: '2104',
+    description: 'Lo retenido a proveedores, que se paga a la DGI.',
   },
   {
     code: 'COMMISSIONS_PAYABLE',

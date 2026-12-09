@@ -44,6 +44,7 @@ import { PurchasesModule } from './purchases/purchases.module';
 import { DeliveriesModule } from './deliveries/deliveries.module';
 import { AccountingModule } from './accounting/accounting.module';
 import { ExpensesModule } from './expenses/expenses.module';
+import { IrWithholdingsModule } from './ir-withholdings/ir-withholdings.module';
 import { CommissionsModule } from './commissions/commissions.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AuditModule } from './audit/audit.module';
@@ -177,6 +178,7 @@ import { FiscalReportsModule } from './fiscal-reports/fiscal-reports.module';
     DeliveriesModule,
     AccountingModule,
     ExpensesModule,
+    IrWithholdingsModule,
     FiscalReportsModule,
     CommissionsModule,
     NotificationsModule,

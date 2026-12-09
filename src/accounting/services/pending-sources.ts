@@ -158,6 +158,35 @@ export const PENDING_SOURCES: PendingSource[] = [
          AND ${unposted('ep', 'EXPENSE_PAYMENT', 'x.store_id')}`,
   },
   {
+    type: 'IR_WITHHOLDING',
+    needsTimezone: false,
+    label: 'Retenciones IR',
+    // Todas, sin importar el estado actual: una anulada conserva su asiento
+    // original y suma el `IR_WITHHOLDING_VOID`.
+    sql: `
+      SELECT count(*)::text AS total, coalesce(sum(w.amount), 0) AS amount,
+             min(w.withheld_on)::text AS oldest,
+             max(w.withheld_on)::text AS newest
+        FROM ir_withholdings w
+       WHERE w.store_id = $1
+         AND w.withheld_on BETWEEN $2::date AND $3::date
+         AND ${unposted('w', 'IR_WITHHOLDING', 'w.store_id')}`,
+  },
+  {
+    type: 'IR_WITHHOLDING_VOID',
+    needsTimezone: false,
+    label: 'Retenciones IR anuladas',
+    sql: `
+      SELECT count(*)::text AS total, coalesce(sum(w.amount), 0) AS amount,
+             min(w.voided_on)::text AS oldest,
+             max(w.voided_on)::text AS newest
+        FROM ir_withholdings w
+       WHERE w.store_id = $1
+         AND w.status = 'VOIDED'
+         AND w.voided_on BETWEEN $2::date AND $3::date
+         AND ${unposted('w', 'IR_WITHHOLDING_VOID', 'w.store_id')}`,
+  },
+  {
     type: 'CREDIT_PAYMENT',
     needsTimezone: true,
     label: 'Abonos de clientes',

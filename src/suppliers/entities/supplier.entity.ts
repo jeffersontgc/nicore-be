@@ -113,6 +113,28 @@ export class Supplier {
   @Field(() => FiscalRegime, { nullable: true })
   fiscalRegime?: FiscalRegime | null;
 
+  /**
+   * Código de retención IR por defecto de este proveedor (p. ej. `27` para un
+   * profesional persona natural). Nulo = el automático (`22`).
+   */
+  @Column({
+    name: 'ir_withholding_code',
+    type: 'varchar',
+    length: 10,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  irWithholdingCode?: string | null;
+
+  /** Presenta constancia de no retención: no se le propone retención IR. */
+  @Column({
+    name: 'is_ir_withholding_exempt',
+    type: 'boolean',
+    default: false,
+  })
+  @Field(() => Boolean)
+  isIrWithholdingExempt: boolean;
+
   /** Correo electrónico principal. */
   @Column({ name: 'email', type: 'varchar', length: 255, nullable: true })
   @Field(() => String, { nullable: true })

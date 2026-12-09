@@ -10,6 +10,11 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { CashSessionsService } from '../../cash-registers/services/cash-sessions.service';
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import {
+  formatWithholdingMoney,
+  IrWithholdingsService,
+} from '../../ir-withholdings/services/ir-withholdings.service';
+import { IrWithholdingSourceType } from '../../utils/enums';
 import { loadCatalogTaxes } from '../../stores/fiscal/purchase-vat.queries';
 import {
   allocateVatAdjustment,
@@ -35,6 +40,7 @@ import {
   PayExpenseInput,
   UpdateExpenseInput,
 } from '../dto/expense.input';
+import { refreshExpensePaymentTotals } from './expense-totals.queries';
 import {
   ADJUSTMENT_NEEDS_LINES_MESSAGE,
   loadStoreVatContext,
@@ -113,6 +119,7 @@ export class ExpensesWriteService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly sequences: DocumentSequencesService,
     private readonly sessions: CashSessionsService,
+    private readonly irWithholdings: IrWithholdingsService,
   ) {}
 
   // ─── Alta ─────────────────────────────────────────────────────────────────
@@ -127,6 +134,13 @@ export class ExpensesWriteService {
     if (input.lines.length === 0) {
       throw new BadRequestException(
         'El gasto necesita al menos una línea: sin ella no se sabe en qué se gastó.',
+      );
+    }
+    // Un gasto en borrador es editable y su base cambiaría: la retención se
+    // pide solo junto con un pago.
+    if (input.irWithholding && !(input.paidNow && input.paidNow > 0)) {
+      throw new BadRequestException(
+        'La retención se aplica al pagar el gasto.',
       );
     }
 
@@ -249,16 +263,39 @@ export class ExpensesWriteService {
             WHERE id = $1`,
           [expenseId, ExpenseStatus.APPROVED, userId],
         );
+        const withholding = input.irWithholding
+          ? await this.irWithholdings.applyToExpense(manager, {
+              documentId: expenseId,
+              storeId,
+              input: input.irWithholding,
+              userId,
+              withheldOn: input.expenseDate.slice(0, 10),
+            })
+          : null;
+        const payable = money(total - (withholding?.amount ?? 0));
+        if (withholding && input.paidNow > payable + 0.001) {
+          throw new BadRequestException(
+            `Del gasto ${number} quedan ${payable.toFixed(2)} por pagar y se intentó pagar ${input.paidNow.toFixed(2)}.`,
+          );
+        }
         await this.writePayment(manager, scope, {
           expenseId,
           number,
           storeId,
-          amount: Math.min(input.paidNow, total),
+          amount: Math.min(input.paidNow, payable),
           methodUuid: input.paymentMethodUuid,
           userId,
           reference: input.vendorReference,
         });
         await this.refreshTotals(manager, expenseId);
+
+        if (withholding) {
+          return {
+            status: 'ok',
+            uuid: row.uuid,
+            message: `Gasto ${number} registrado. Retención ${withholding.number} por ${formatWithholdingMoney(withholding.amount)}.`,
+          };
+        }
       }
 
       return {
@@ -432,7 +469,9 @@ export class ExpensesWriteService {
     const storeId = this.singleStoreId(scope);
 
     return this.dataSource.transaction(async (manager) => {
-      const expense = await this.owned(manager, storeId, input.uuid);
+      const expense = await this.owned(manager, storeId, input.uuid, {
+        lock: true,
+      });
 
       if (expense.status === ExpenseStatus.DRAFT) {
         throw new BadRequestException(
@@ -449,31 +488,68 @@ export class ExpensesWriteService {
           `El gasto ${expense.number} ya está pagado.`,
         );
       }
-      if (input.amount > expense.outstanding + 0.001) {
+
+      if (input.amount < 0.01 && !input.irWithholding) {
         throw new BadRequestException(
-          `Del gasto ${expense.number} quedan ${expense.outstanding.toFixed(2)} por pagar y se intentó pagar ${input.amount.toFixed(2)}.`,
+          'El monto a pagar debe ser al menos 0.01.',
         );
       }
 
-      await this.writePayment(manager, scope, {
-        expenseId: expense.id,
-        number: expense.number,
-        storeId,
-        amount: input.amount,
-        methodUuid: input.paymentMethodUuid,
-        userId,
-        reference: input.reference,
-      });
+      // La retención va antes de validar el monto: baja lo que se le puede
+      // pagar al proveedor.
+      const withholding = input.irWithholding
+        ? await this.irWithholdings.applyToExpense(manager, {
+            documentId: expense.id,
+            storeId,
+            input: input.irWithholding,
+            userId,
+            withheldOn: await this.irWithholdings.todayInStore(
+              manager,
+              storeId,
+              expense.branchId,
+            ),
+          })
+        : null;
+      const outstanding = money(
+        expense.outstanding - (withholding?.amount ?? 0),
+      );
+      if (outstanding < 0) {
+        throw new BadRequestException(
+          `La retención (${formatWithholdingMoney(withholding?.amount ?? 0)}) es mayor que lo pendiente del gasto ${expense.number} (${expense.outstanding.toFixed(2)}).`,
+        );
+      }
+      if (input.amount > outstanding + 0.001) {
+        throw new BadRequestException(
+          `Del gasto ${expense.number} quedan ${outstanding.toFixed(2)} por pagar y se intentó pagar ${input.amount.toFixed(2)}.`,
+        );
+      }
+
+      // Con monto 0 (solo retención) no hay pago ni movimiento de caja.
+      if (input.amount > 0) {
+        await this.writePayment(manager, scope, {
+          expenseId: expense.id,
+          number: expense.number,
+          storeId,
+          amount: input.amount,
+          methodUuid: input.paymentMethodUuid,
+          userId,
+          reference: input.reference,
+        });
+      }
 
       const left = await this.refreshTotals(manager, expense.id);
+      const withholdingNote = withholding
+        ? ` Retención ${withholding.number} por ${formatWithholdingMoney(withholding.amount)}.`
+        : '';
 
       return {
         status: 'ok',
         uuid: expense.uuid,
         message:
-          left <= 0
+          (left <= 0
             ? `Gasto ${expense.number} pagado.`
-            : `Abonado. Quedan ${left.toFixed(2)} por pagar.`,
+            : `Abonado. Quedan ${left.toFixed(2)} por pagar.`) +
+          withholdingNote,
       };
     });
   }
@@ -492,13 +568,16 @@ export class ExpensesWriteService {
    */
   async cancel(
     scope: TenantScope,
+    userId: number,
     uuid: string,
     reason: string,
   ): Promise<SuccessResponse> {
     const storeId = this.singleStoreId(scope);
 
     return this.dataSource.transaction(async (manager) => {
-      const expense = await this.owned(manager, storeId, uuid);
+      const expense = await this.owned(manager, storeId, uuid, {
+        lock: true,
+      });
 
       if (expense.status === ExpenseStatus.CANCELLED) {
         throw new BadRequestException('Ese gasto ya estaba cancelado.');
@@ -508,6 +587,21 @@ export class ExpensesWriteService {
           `El gasto ${expense.number} ya tiene ${expense.paidTotal.toFixed(2)} pagados. Cancelarlo dejaría ese pago sin documento que lo explique.`,
         );
       }
+
+      // Un gasto con solo retención (paidTotal 0, pagado por el neto con
+      // `payExpense(amount: 0)`) sí puede cancelarse: su retención activa se
+      // anula con él.
+      await this.irWithholdings.voidActiveForDocument(manager, {
+        sourceType: IrWithholdingSourceType.EXPENSE,
+        documentId: expense.id,
+        reason: `Gasto cancelado: ${reason.trim()}`,
+        userId,
+        voidedOn: await this.irWithholdings.todayInStore(
+          manager,
+          storeId,
+          expense.branchId,
+        ),
+      });
 
       // Lo pendiente se pone en cero: un gasto cancelado no es una deuda, y
       // dejar el importe ahí lo haría sumar en "lo que falta pagar" para
@@ -727,31 +821,7 @@ export class ExpensesWriteService {
       [expenseId],
     );
 
-    await manager.query(
-      `UPDATE expenses e
-          SET paid_total = coalesce(pagado.total, 0),
-              outstanding_amount = greatest(0, e.total - coalesce(pagado.total, 0)),
-              status = CASE
-                WHEN e.status = 'CANCELLED' THEN e.status
-                WHEN coalesce(pagado.total, 0) >= e.total THEN 'PAID'::expense_status
-                WHEN coalesce(pagado.total, 0) > 0 THEN 'PARTIALLY_PAID'::expense_status
-                WHEN e.approved_at IS NOT NULL THEN 'APPROVED'::expense_status
-                ELSE 'DRAFT'::expense_status
-              END,
-              updated_at = CURRENT_TIMESTAMP
-         FROM (
-           SELECT sum(amount) AS total FROM expense_payments
-            WHERE expense_id = $1 AND status = 'COMPLETED'
-         ) pagado
-        WHERE e.id = $1`,
-      [expenseId],
-    );
-
-    const [row] = await manager.query<Array<{ outstanding: string }>>(
-      `SELECT outstanding_amount AS outstanding FROM expenses WHERE id = $1`,
-      [expenseId],
-    );
-    return Number(row.outstanding);
+    return refreshExpensePaymentTotals(manager, expenseId);
   }
 
   /**
@@ -964,12 +1034,13 @@ export class ExpensesWriteService {
     manager: EntityManager,
     storeId: number,
     uuid: string,
+    options: { lock?: boolean } = {},
   ): Promise<LoadedExpense> {
     const [row] = await manager.query<Array<Record<string, string | null>>>(
       `SELECT id, uuid::text AS uuid, store_branch_id, expense_number,
               status::text AS status, total, paid_total, outstanding_amount
          FROM expenses
-        WHERE uuid = $1 AND store_id = $2 AND deleted_at IS NULL`,
+        WHERE uuid = $1 AND store_id = $2 AND deleted_at IS NULL${options.lock ? ' FOR UPDATE' : ''}`,
       [uuid, storeId],
     );
     if (!row) throw new NotFoundException(`Gasto ${uuid} no encontrado`);
