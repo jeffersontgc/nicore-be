@@ -100,6 +100,9 @@ export class StoresService {
   async findBranchesByStore(scope: TenantScope): Promise<StoreBranch[]> {
     return this.storeBranchesRepo.find({
       where: { storeId: In(scope.effectiveStoreIds) },
+      // El shell lee `settings.timezone`: sin la relación llegaba siempre
+      // null y la zona propia de la sucursal no se usaba nunca.
+      relations: { settings: true },
       order: { name: 'ASC' },
     });
   }
