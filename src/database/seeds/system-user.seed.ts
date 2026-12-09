@@ -11,8 +11,8 @@ import { RoleScope, UserStatus, UserTenantStatus } from '../../utils/enums';
  * Seeder para generar el usuario Super Administrador del sistema utilizando TypeORM.
  */
 const seedSuperAdmin = async (): Promise<void> => {
-  const email = 'root_user@nicore.ni';
-  const password = 'NicoreConsole$2026!!';
+  const email = 'console@nicore.root';
+  const password = 'NicoreConsole$2027!';
   const firstname = 'SUPER';
   const lastname = 'ADMINS';
 
