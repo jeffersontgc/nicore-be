@@ -94,7 +94,12 @@ import { FiscalReportsModule } from './fiscal-reports/fiscal-reports.module';
     // GraphQL en modo code-first
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
-      autoSchemaFile: join(process.cwd(), 'src/schema.graphql'),
+      // En producción el esquema se genera en memoria: la imagen no trae `src/`
+      // y el usuario sin privilegios no puede crearla para escribir el SDL.
+      autoSchemaFile:
+        process.env.NODE_ENV === 'production'
+          ? true
+          : join(process.cwd(), 'src/schema.graphql'),
       playground: process.env.GRAPHQL_PLAYGROUND === '1',
       introspection: process.env.GRAPHQL_PLAYGROUND === '1',
       validationRules: [depthLimit(7)],
