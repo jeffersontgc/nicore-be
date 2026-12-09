@@ -1,5 +1,6 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
 
+import { IrWithholdingSummary } from '../../ir-withholdings/models/ir-withholding';
 import {
   PurchaseOrderStatus,
   PurchaseReceiptStatus,
@@ -103,6 +104,12 @@ export class PurchaseInvoiceRow {
   @Field(() => VatCreditStatus) vatCreditStatus: VatCreditStatus;
   @Field(() => Float) total: number;
   @Field(() => Float) paidTotal: number;
+  /** Retención IR activa; 0 si no hay. */
+  @Field(() => Float) withheldAmount: number;
+  /** La retención activa, o nulo si no hay. */
+  @Field(() => IrWithholdingSummary, { nullable: true })
+  irWithholding: IrWithholdingSummary | null;
+  /** Lo que falta pagar: `total − paidTotal − withheldAmount`. */
   @Field(() => Float) pending: number;
   @Field(() => Date) createdAt: Date;
 }

@@ -117,7 +117,7 @@ hecho a mano, y el gasto se habría contabilizado dos veces.
 
 ## El plan de cuentas
 
-Treinta y seis cuentas, no doscientas. La codificación es la de siempre en
+Treinta y siete cuentas, no doscientas. La codificación es la de siempre en
 Nicaragua: un dígito de grupo, dos de rubro, cuatro de movimiento. Un plan de
 doscientas cuentas vacías no hace la contabilidad más correcta, hace el mayor
 ilegible.
@@ -229,8 +229,29 @@ cuadró.
 
 No hay depreciación automática, ni asientos recurrentes, ni cierre anual que
 traslade el resultado a utilidades acumuladas —el cierre mensual lo deja en
-`3103` y el traslado anual se hace con un asiento manual—. Tampoco hay
-retenciones calculadas: la cuenta `2104` existe y se asienta a mano.
+`3103` y el traslado anual se hace con un asiento manual—. Las retenciones
+de IR que hace la tienda sí se calculan y se asientan (ver abajo); las
+retenciones que le hacen a la tienda (cuenta `1106`, enlace `IR_ADVANCE`) todavía
+no tienen flujo.
+
+## Retenciones de IR
+
+Cada retención activa genera, al contabilizar, un asiento `IR_WITHHOLDING`
+(fecha `withheld_on`): debe cuentas por pagar (`ACCOUNTS_PAYABLE` en compras,
+`EXPENSES_PAYABLE` en gastos, con el proveedor) y haber `2104` (enlace
+`IR_WITHHOLDING_PAYABLE`). Una retención anulada a mano agrega
+`IR_WITHHOLDING_VOID`, el inverso fechado el día de la anulación; el original
+no se toca. Anular la factura no genera VOID: la deuda se cierra por la
+reversión del crédito neto. Si falta el enlace `IR_WITHHOLDING_PAYABLE`, solo
+esos orígenes fallan con «Faltan enlaces contables» y el resto sigue. Las tiendas
+con contabilidad ya activa deben **reactivarla** para sembrar `1106` y los dos
+enlaces nuevos.
+
+**Supuesto a confirmar con la contadora:** una devolución de compra sobre una
+factura ya PAID con retención anula la retención y emite otra proporcional
+(W'). La factura queda con saldo pendiente W − W' (lo que se retuvo de más ya
+no corresponde) y se reabre como pendiente de pago. Es decisión de diseño, no
+norma verificada.
 
 ## La auditoría
 

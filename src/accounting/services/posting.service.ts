@@ -179,6 +179,16 @@ export class PostingService {
         run: (m) => this.postExpensePayments(m, ctx),
       },
       {
+        type: 'IR_WITHHOLDING',
+        label: 'Retenciones IR',
+        run: (m) => this.postIrWithholdings(m, ctx, false),
+      },
+      {
+        type: 'IR_WITHHOLDING_VOID',
+        label: 'Retenciones IR anuladas',
+        run: (m) => this.postIrWithholdings(m, ctx, true),
+      },
+      {
         type: 'CREDIT_PAYMENT',
         label: 'Abonos de clientes',
         run: (m) => this.postCreditPayments(m, ctx),
@@ -1037,6 +1047,106 @@ export class PostingService {
             credit: value,
           },
         ],
+        userId,
+      });
+
+      if (written !== null) {
+        posted += 1;
+        amount += value;
+      } else {
+        skipped += 1;
+      }
+    }
+
+    return { posted, skipped, amount };
+  }
+
+  // ─── Retenciones IR ───────────────────────────────────────────────────────
+
+  /**
+   * La retención IR hecha a un proveedor, o su anulación.
+   *
+   * Dr 2101 (compra) o 2102 (gasto) / Cr 2104: la deuda con el proveedor baja
+   * por lo retenido y nace la obligación con la DGI. El asiento de la compra o
+   * del gasto y el de sus pagos no cambian: la compra sigue acreditando 2101 por
+   * el total y los pagos lo debitan por el neto, así que el saldo del proveedor
+   * cierra en 0.
+   *
+   * **Se barren todas, sin importar el estado actual.** Una retención anulada
+   * conserva su asiento `IR_WITHHOLDING` en el mes en que se hizo y suma el suyo
+   * `IR_WITHHOLDING_VOID`, fechado el día de la anulación: son líneas
+   * independientes y no una reversa enlazada, así que el orden en que se barran
+   * no importa. El mes ya declarado no se reabre.
+   */
+  private async postIrWithholdings(
+    manager: EntityManager,
+    ctx: PostingContext,
+    isVoid: boolean,
+  ) {
+    // Sin `timezone`: `withheld_on` y `voided_on` ya son fechas.
+    const { storeId, from, to, userId } = ctx;
+    const accounts = await this.accountsFor(manager, storeId, [
+      'ACCOUNTS_PAYABLE',
+      'EXPENSES_PAYABLE',
+      'IR_WITHHOLDING_PAYABLE',
+    ]);
+    const sourceType = isVoid ? 'IR_WITHHOLDING_VOID' : 'IR_WITHHOLDING';
+    const dateColumn = isVoid ? 'w.voided_on' : 'w.withheld_on';
+
+    const rows: Row[] = await manager.query(
+      `
+      SELECT w.id::text AS id, w.withholding_number, w.amount, w.code,
+             w.party_name, w.supplier_id::text AS supplier_id,
+             w.source_type::text AS source_type,
+             ${dateColumn}::text AS entry_date
+        FROM ir_withholdings w
+       WHERE w.store_id = $1
+         ${isVoid ? "AND w.status = 'VOIDED'" : ''}
+         AND ${dateColumn} BETWEEN $2::date AND $3::date
+         AND NOT EXISTS (
+           SELECT 1 FROM journal_entries e
+            WHERE e.store_id = w.store_id
+              AND e.source_type = '${sourceType}' AND e.source_id = w.id::text
+         )
+       ORDER BY w.id
+      `,
+      [storeId, from, to],
+    );
+
+    let posted = 0;
+    let skipped = 0;
+    let amount = 0;
+
+    for (const row of rows) {
+      const value = money(row.amount);
+      const isPurchase = row.source_type === 'PURCHASE';
+      const payable = isPurchase
+        ? accounts.ACCOUNTS_PAYABLE
+        : accounts.EXPENSES_PAYABLE;
+      const supplierId = row.supplier_id ? Number(row.supplier_id) : null;
+
+      const payableLine: Line = {
+        accountId: payable,
+        debit: isVoid ? 0 : value,
+        credit: isVoid ? value : 0,
+        supplierId,
+      };
+      const withholdingLine: Line = {
+        accountId: accounts.IR_WITHHOLDING_PAYABLE,
+        debit: isVoid ? value : 0,
+        credit: isVoid ? 0 : value,
+        description: `Código ${row.code}`,
+      };
+
+      const written = await this.write(manager, {
+        storeId,
+        journalCode: isPurchase ? 'COM' : 'GAS',
+        date: row.entry_date as string,
+        description: `${isVoid ? 'Anulación de la retención' : 'Retención'} ${row.withholding_number} a ${row.party_name}`,
+        sourceType,
+        sourceId: row.id,
+        reference: row.withholding_number,
+        lines: [payableLine, withholdingLine],
         userId,
       });
 

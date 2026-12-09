@@ -4,6 +4,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { CashSessionsService } from '../../cash-registers/services/cash-sessions.service';
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { IrWithholdingsService } from '../../ir-withholdings/services/ir-withholdings.service';
 import { loadCatalogTaxes } from '../../stores/fiscal/purchase-vat.queries';
 import type { CatalogTax } from '../../stores/fiscal/purchase-vat.rules';
 import { DocumentSequencesService } from '../../stores/services/document-sequences.service';
@@ -122,6 +123,7 @@ describe('ExpensesWriteService · IVA por catálogo', () => {
           useValue: { next: jest.fn().mockResolvedValue('GAS-000001') },
         },
         { provide: CashSessionsService, useValue: {} },
+        { provide: IrWithholdingsService, useValue: {} },
       ],
     }).compile();
     service = module.get(ExpensesWriteService);

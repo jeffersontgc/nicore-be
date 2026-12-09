@@ -1329,7 +1329,7 @@ export class StoreReportsService {
           `
           SELECT coalesce(sum(p.total), 0)                 AS total,
                  coalesce(sum(p.paid_total), 0)            AS paid,
-                 coalesce(sum(p.total - p.paid_total), 0)  AS outstanding,
+                 coalesce(sum(p.total - p.paid_total - p.withheld_amount), 0)  AS outstanding,
                  count(*)                                  AS n
             FROM purchases p
            WHERE p.store_id = $1
@@ -1368,7 +1368,7 @@ export class StoreReportsService {
                           'Sin nombre')                    AS name,
                  coalesce(sum(p.total), 0)                 AS purchased,
                  coalesce(sum(p.paid_total), 0)            AS paid,
-                 coalesce(sum(p.total - p.paid_total), 0)  AS outstanding,
+                 coalesce(sum(p.total - p.paid_total - p.withheld_amount), 0)  AS outstanding,
                  count(*)                                  AS n
             FROM purchases p
             JOIN suppliers sup ON sup.id = p.supplier_id

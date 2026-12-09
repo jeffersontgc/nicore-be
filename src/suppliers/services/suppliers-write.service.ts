@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
+import { requireWithholdableCode } from '../../stores/fiscal/ir-withholding.rules';
 import { SupplierStatus, SupplierType } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
 import { resolveTaxIdChange, resolveTaxIdForCreate } from '../../utils/ruc';
@@ -84,6 +85,10 @@ export class SuppliersWriteService {
           supplierCode: code,
           taxId: resolveTaxIdForCreate(input.taxId),
           fiscalRegime: input.fiscalRegime,
+          irWithholdingCode: input.irWithholdingCode
+            ? requireWithholdableCode(input.irWithholdingCode).code
+            : undefined,
+          isIrWithholdingExempt: input.isIrWithholdingExempt ?? false,
           email: input.email?.trim() || undefined,
           phone: input.phone?.trim() || undefined,
           status: SupplierStatus.ACTIVE,
@@ -132,6 +137,15 @@ export class SuppliersWriteService {
         ...(taxIdChange.changed && { taxId: taxIdChange.value }),
         ...(input.fiscalRegime !== undefined && {
           fiscalRegime: input.fiscalRegime,
+        }),
+        ...(input.irWithholdingCode !== undefined && {
+          // `null` o vacío = volver al código automático.
+          irWithholdingCode: input.irWithholdingCode
+            ? requireWithholdableCode(input.irWithholdingCode).code
+            : null,
+        }),
+        ...(input.isIrWithholdingExempt != null && {
+          isIrWithholdingExempt: input.isIrWithholdingExempt,
         }),
         ...(input.email !== undefined && { email: trimmed(input.email) }),
         ...(input.phone !== undefined && { phone: trimmed(input.phone) }),

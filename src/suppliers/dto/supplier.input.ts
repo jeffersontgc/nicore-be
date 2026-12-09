@@ -69,6 +69,19 @@ export class CreateSupplierInput {
   @Field(() => FiscalRegime, { nullable: true })
   fiscalRegime?: FiscalRegime;
 
+  /** Código de retención IR por defecto. Omitido = el automático (22). */
+  @IsOptional()
+  @IsString()
+  @Length(1, 10)
+  @Field(() => String, { nullable: true })
+  irWithholdingCode?: string;
+
+  /** Presenta constancia de no retención. Omitido = false. */
+  @IsOptional()
+  @IsBoolean()
+  @Field(() => Boolean, { nullable: true })
+  isIrWithholdingExempt?: boolean;
+
   @IsOptional()
   @IsEmail()
   @Field(() => String, { nullable: true })
@@ -146,6 +159,22 @@ export class UpdateSupplierInput {
   @IsEnum(FiscalRegime)
   @Field(() => FiscalRegime, { nullable: true })
   fiscalRegime?: FiscalRegime;
+
+  /**
+   * Código de retención IR por defecto. Omitido = sin cambio; `null` explícito
+   * (o vacío) = vuelve al automático (22).
+   */
+  @IsOptional()
+  @IsString()
+  @Length(0, 10)
+  @Field(() => String, { nullable: true })
+  irWithholdingCode?: string | null;
+
+  /** Presenta constancia de no retención. Omitido = sin cambio. */
+  @IsOptional()
+  @IsBoolean()
+  @Field(() => Boolean, { nullable: true })
+  isIrWithholdingExempt?: boolean;
 
   @IsOptional()
   @IsString()

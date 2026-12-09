@@ -11,6 +11,12 @@ import { CashSessionsService } from '../../cash-registers/services/cash-sessions
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { InventoryPostingService } from '../../inventory/services/inventory-posting.service';
 import {
+  AppliedWithholding,
+  formatWithholdingMoney,
+  IrWithholdingsService,
+} from '../../ir-withholdings/services/ir-withholdings.service';
+import { refreshPurchaseCredit } from '../../ir-withholdings/services/ir-withholding.queries';
+import {
   allocateVatAdjustment,
   CatalogTax,
   computeLineTaxes,
@@ -29,6 +35,7 @@ import {
   CashMovementType,
   DocumentType,
   FiscalRegime,
+  IrWithholdingSourceType,
   PaymentMethodType,
   PurchasePaymentStatus,
   PurchaseReturnStatus,
@@ -85,6 +92,7 @@ export class PurchaseBillingService {
     private readonly inventory: InventoryPostingService,
     private readonly account: SupplierAccountService,
     private readonly sessions: CashSessionsService,
+    private readonly irWithholdings: IrWithholdingsService,
   ) {}
 
   // ─── Factura ──────────────────────────────────────────────────────────────
@@ -200,7 +208,7 @@ export class PurchaseBillingService {
           `No se puede pagar ${this.context.formatCordobas(paidNow)} de una factura de ${this.context.formatCordobas(total)}.`,
         );
       }
-      const credit = this.context.round(total - paidNow);
+      const creditBeforeWithholding = this.context.round(total - paidNow);
 
       const purchaseNumber = await this.sequences.next(
         manager,
@@ -221,7 +229,7 @@ export class PurchaseBillingService {
           createdBy: userId,
           purchaseNumber,
           supplierInvoiceNumber: input.supplierInvoiceNumber?.trim(),
-          status: this.resolveStatus(paidNow, credit),
+          status: this.resolveStatus(paidNow, creditBeforeWithholding),
           purchaseDate,
           supplierInvoiceDate,
           supplierTaxId: supplier.taxId ?? undefined,
@@ -241,7 +249,7 @@ export class PurchaseBillingService {
           vatCreditStatus,
           total,
           paidTotal: paidNow,
-          creditAmount: credit,
+          creditAmount: creditBeforeWithholding,
           notes: input.notes?.trim(),
           postedAt: new Date(),
         }),
@@ -277,6 +285,27 @@ export class PurchaseBillingService {
         }
       }
 
+      // La retención se pide al registrar: queda con la fecha de la factura y baja
+      // lo que se le debe al proveedor (`total − pagado − retenido`).
+      const withholding = input.irWithholding
+        ? await this.irWithholdings.applyToPurchase(manager, {
+            documentId: purchase.id,
+            storeId: ctx.storeId,
+            input: input.irWithholding,
+            userId,
+            withheldOn: purchaseDate,
+          })
+        : null;
+      const credit = this.context.round(
+        creditBeforeWithholding - (withholding?.amount ?? 0),
+      );
+      if (withholding) {
+        await manager.update(Purchase, purchase.id, {
+          creditAmount: credit,
+          status: this.resolveStatus(paidNow, credit),
+        });
+      }
+
       if (paidNow > 0) {
         await this.writePayment(manager, {
           ctx,
@@ -308,9 +337,10 @@ export class PurchaseBillingService {
         status: 'ok',
         uuid: purchase.uuid,
         message:
-          credit > 0
+          (credit > 0
             ? `${purchaseNumber}: quedan debiéndose ${this.context.formatCordobas(credit)} a ${supplier.name}.`
-            : `${purchaseNumber} registrada y pagada.`,
+            : `${purchaseNumber} registrada y pagada.`) +
+          this.withholdingNote(withholding),
       };
     });
   }
@@ -326,21 +356,74 @@ export class PurchaseBillingService {
     const storeId = this.context.singleStoreId(scope);
 
     return this.dataSource.transaction(async (manager) => {
-      const purchase = await this.ownedPurchase(manager, storeId, input.uuid);
+      const purchase = await this.ownedPurchase(manager, storeId, input.uuid, {
+        lock: true,
+      });
       if (purchase.status === PurchaseStatus.CANCELLED) {
         throw new BadRequestException('Esa factura está anulada.');
       }
 
-      const pending = this.context.round(
-        Number(purchase.total) - Number(purchase.paidTotal),
+      const pendingBefore = this.context.round(
+        Number(purchase.total) -
+          Number(purchase.paidTotal) -
+          Number(purchase.withheldAmount),
       );
-      if (pending <= 0) {
+      if (pendingBefore <= 0) {
         throw new BadRequestException(
           `${purchase.purchaseNumber} ya está pagada.`,
         );
       }
 
-      const amount = this.context.round(input.amount);
+      const requestedAmount = this.context.round(input.amount);
+      if (requestedAmount < 0.01 && !input.irWithholding) {
+        throw new BadRequestException(
+          'El monto a pagar debe ser al menos 0.01.',
+        );
+      }
+
+      // La retención se aplica una sola vez y entera: un pago parcial no la
+      // duplica (el servicio responde 409 si ya hay una activa).
+      const withholding = input.irWithholding
+        ? await this.irWithholdings.applyToPurchase(manager, {
+            documentId: purchase.id,
+            storeId,
+            input: input.irWithholding,
+            userId,
+            withheldOn: await this.irWithholdings.todayInStore(
+              manager,
+              storeId,
+              purchase.storeBranchId,
+            ),
+          })
+        : null;
+      if (withholding) {
+        const lockedForWithholding = await this.account.lockAccount(
+          manager,
+          storeId,
+          purchase.supplierId,
+        );
+        await this.account.withhold(manager, {
+          account: lockedForWithholding,
+          amount: withholding.amount,
+          purchaseId: purchase.id,
+          irWithholdingId: withholding.id,
+          userId,
+          reference: withholding.number,
+        });
+      }
+      const withheldTotal = this.context.round(
+        Number(purchase.withheldAmount) + (withholding?.amount ?? 0),
+      );
+      const pending = this.context.round(
+        pendingBefore - (withholding?.amount ?? 0),
+      );
+
+      if (pending < 0) {
+        throw new BadRequestException(
+          `La retención (${this.context.formatCordobas(withholding?.amount ?? 0)}) es mayor que lo pendiente de ${purchase.purchaseNumber} (${this.context.formatCordobas(pendingBefore)}).`,
+        );
+      }
+      const amount = requestedAmount;
       if (amount > pending) {
         throw new BadRequestException(
           `Solo quedan ${this.context.formatCordobas(pending)} pendientes de ${purchase.purchaseNumber}.`,
@@ -353,30 +436,35 @@ export class PurchaseBillingService {
         currencyCode: purchase.currencyCode,
       };
 
-      await this.writePayment(manager, {
-        ctx,
-        purchase,
-        amount,
-        methodUuid: input.paymentMethodUuid,
-        userId,
-        reference: input.reference?.trim(),
-      });
+      // Con monto 0 (solo retención) no hay pago ni movimiento de caja.
+      if (amount > 0) {
+        await this.writePayment(manager, {
+          ctx,
+          purchase,
+          amount,
+          methodUuid: input.paymentMethodUuid,
+          userId,
+          reference: input.reference?.trim(),
+        });
 
-      const locked = await this.account.lockAccount(
-        manager,
-        storeId,
-        purchase.supplierId,
-      );
-      await this.account.settle(manager, {
-        account: locked,
-        amount,
-        purchaseId: purchase.id,
-        userId,
-        reference: purchase.purchaseNumber,
-      });
+        const locked = await this.account.lockAccount(
+          manager,
+          storeId,
+          purchase.supplierId,
+        );
+        await this.account.settle(manager, {
+          account: locked,
+          amount,
+          purchaseId: purchase.id,
+          userId,
+          reference: purchase.purchaseNumber,
+        });
+      }
 
       const paidTotal = this.context.round(Number(purchase.paidTotal) + amount);
-      const credit = this.context.round(Number(purchase.total) - paidTotal);
+      const credit = this.context.round(
+        Number(purchase.total) - paidTotal - withheldTotal,
+      );
       await manager.update(Purchase, purchase.id, {
         paidTotal,
         creditAmount: credit,
@@ -387,9 +475,10 @@ export class PurchaseBillingService {
         status: 'ok',
         uuid: purchase.uuid,
         message:
-          credit > 0
+          (credit > 0
             ? `Abonado. Quedan ${this.context.formatCordobas(credit)} de ${purchase.purchaseNumber}.`
-            : `${purchase.purchaseNumber} queda pagada.`,
+            : `${purchase.purchaseNumber} queda pagada.`) +
+          this.withholdingNote(withholding),
       };
     });
   }
@@ -418,7 +507,10 @@ export class PurchaseBillingService {
     const storeId = this.context.singleStoreId(scope);
 
     return this.dataSource.transaction(async (manager) => {
-      const purchase = await this.ownedPurchase(manager, storeId, uuid);
+      // Documento primero (mismo orden que `pay` y la anulación de retención).
+      const purchase = await this.ownedPurchase(manager, storeId, uuid, {
+        lock: true,
+      });
       if (purchase.status === PurchaseStatus.CANCELLED) {
         throw new BadRequestException('Esa factura ya estaba anulada.');
       }
@@ -442,6 +534,21 @@ export class PurchaseBillingService {
           userId,
         });
       }
+
+      // La retención se anula con la factura, sin movimiento propio en la cuenta:
+      // el `reverse` de arriba ya revierte el crédito neto (`total − retenido`) y
+      // el saldo del proveedor cierra en 0.
+      await this.irWithholdings.voidActiveForDocument(manager, {
+        sourceType: IrWithholdingSourceType.PURCHASE,
+        documentId: purchase.id,
+        reason: `Factura anulada: ${reason.trim()}`,
+        userId,
+        voidedOn: await this.irWithholdings.todayInStore(
+          manager,
+          storeId,
+          purchase.storeBranchId,
+        ),
+      });
 
       await manager.update(Purchase, purchase.id, {
         status: PurchaseStatus.CANCELLED,
@@ -490,7 +597,9 @@ export class PurchaseBillingService {
         input.lines.map((line) => line.variantUuid),
       );
       const purchase = input.purchaseUuid
-        ? await this.ownedPurchase(manager, ctx.storeId, input.purchaseUuid)
+        ? await this.ownedPurchase(manager, ctx.storeId, input.purchaseUuid, {
+            lock: true,
+          })
         : null;
 
       const returnNumber = await this.sequences.next(
@@ -584,6 +693,17 @@ export class PurchaseBillingService {
         });
       }
 
+      if (purchase) {
+        await this.reissueWithholdingForReturn(manager, {
+          purchase,
+          storeId: ctx.storeId,
+          returnNumber,
+          returnSubtotal: subtotal,
+          userId,
+          date: ctx.today,
+        });
+      }
+
       const locked = await this.account.lockAccount(
         manager,
         ctx.storeId,
@@ -607,6 +727,77 @@ export class PurchaseBillingService {
   }
 
   // ─── Piezas internas ──────────────────────────────────────────────────────
+
+  /** « Retención RET-000012 por C$X.» o vacío. */
+  private withholdingNote(withholding: AppliedWithholding | null): string {
+    return withholding
+      ? ` Retención ${withholding.number} por ${formatWithholdingMoney(withholding.amount)}.`
+      : '';
+  }
+
+  /**
+   * Una devolución sobre una factura con retención activa la anula y reemite
+   * sobre la base reducida. La cuenta del proveedor lo refleja con
+   * `WITHHOLDING_VOID` (sube) y `WITHHOLDING` (baja), y la factura recalcula lo
+   * que queda a crédito.
+   */
+  private async reissueWithholdingForReturn(
+    manager: EntityManager,
+    input: {
+      purchase: Purchase;
+      storeId: number;
+      returnNumber: string;
+      returnSubtotal: number;
+      userId: number;
+      date: string;
+    },
+  ): Promise<void> {
+    const { purchase, storeId, userId } = input;
+    const { voided, issued } = await this.irWithholdings.reissueForReturn(
+      manager,
+      {
+        purchaseId: purchase.id,
+        storeId,
+        returnNumber: input.returnNumber,
+        returnSubtotal: input.returnSubtotal,
+        userId,
+        date: input.date,
+      },
+    );
+    if (!voided) return;
+
+    // Cada movimiento vuelve a bloquear: `unwithhold` y `withhold` calculan el
+    // saldo desde el que se les pasa, y el anterior ya lo cambió.
+    const lockedForVoid = await this.account.lockAccount(
+      manager,
+      storeId,
+      purchase.supplierId,
+    );
+    await this.account.unwithhold(manager, {
+      account: lockedForVoid,
+      amount: voided.amount,
+      purchaseId: purchase.id,
+      irWithholdingId: voided.id,
+      userId,
+      reference: voided.number,
+    });
+    if (issued) {
+      const lockedForIssue = await this.account.lockAccount(
+        manager,
+        storeId,
+        purchase.supplierId,
+      );
+      await this.account.withhold(manager, {
+        account: lockedForIssue,
+        amount: issued.amount,
+        purchaseId: purchase.id,
+        irWithholdingId: issued.id,
+        userId,
+        reference: issued.number,
+      });
+    }
+    await refreshPurchaseCredit(manager, purchase.id);
+  }
 
   /**
    * Impuestos de cada línea de una devolución, en el orden de `variantIds`.
@@ -831,9 +1022,11 @@ export class PurchaseBillingService {
     manager: EntityManager,
     storeId: number,
     uuid: string,
+    options: { lock?: boolean } = {},
   ): Promise<Purchase> {
     const purchase = await manager.findOne(Purchase, {
       where: { uuid, storeId },
+      ...(options.lock && { lock: { mode: 'pessimistic_write' as const } }),
     });
     if (!purchase) throw new NotFoundException(`Factura ${uuid} no encontrada`);
     return purchase;

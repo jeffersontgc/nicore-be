@@ -234,7 +234,18 @@ export class Expense {
   @Field(() => Float)
   paidTotal: number;
 
-  /** Saldo pendiente de pago. */
+  /** Retención IR hecha al proveedor (activa); baja lo pendiente. */
+  @Column({
+    name: 'withheld_amount',
+    type: 'numeric',
+    precision: 18,
+    scale: 2,
+    default: 0,
+  })
+  @Field(() => Float)
+  withheldAmount: number;
+
+  /** Saldo pendiente de pago: total − pagado − retenido. */
   @Column({
     name: 'outstanding_amount',
     type: 'numeric',

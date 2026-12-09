@@ -147,11 +147,12 @@ export class ExpenseViewsResolver {
   @UseGuards(StoreOwnerGuard)
   cancelExpense(
     @Tenant() scope: TenantScope,
+    @CurrentUser() user: ValidatedUser,
     @Args('storeUuid', { type: () => String }) _storeUuid: string,
     @Args('uuid', { type: () => String }) uuid: string,
     @Args('reason', { type: () => String }) reason: string,
   ): Promise<SuccessResponse> {
-    return this.write.cancel(scope, uuid, reason);
+    return this.write.cancel(scope, Number(user.id), uuid, reason);
   }
 
   /** Crea o corrige una categoría. */

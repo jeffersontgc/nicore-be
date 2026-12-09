@@ -33,6 +33,7 @@ import { SaleItem } from '../entities/sale-item.entity';
 import { SaleItemTax } from '../entities/sale-item-tax.entity';
 import { SalePayment } from '../entities/sale-payment.entity';
 import { CancelSaleInput, CreateSaleInput } from '../dto/create-sale.input';
+import { SalePreview } from '../models/sale-preview';
 import { SaleReceipt } from '../models/sale-receipt';
 import { InvoiceIssuerService } from './invoice-issuer.service';
 
@@ -321,6 +322,35 @@ export class CheckoutService {
 
       return this.toReceipt(sale, lines.length, session.uuid, customerBalance);
     });
+  }
+
+  // ─── Vista previa ─────────────────────────────────────────────────────────
+
+  /**
+   * Los totales que daría `createSale`, sin escribir nada.
+   *
+   * Usa el mismo `priceLines` + `sumTotals` que el cobro: así la pantalla del
+   * POS muestra lo que el servidor va a cobrar. No exige caja abierta porque
+   * eso no forma parte del cálculo.
+   */
+  async previewSale(
+    scope: TenantScope,
+    input: CreateSaleInput,
+  ): Promise<SalePreview> {
+    const ctx = await this.loadContext(scope, input.branchUuid);
+    const lines = await this.priceLines(ctx, input);
+    const totals = this.sumTotals(lines);
+
+    return {
+      ...totals,
+      lines: lines.map((line) => ({
+        variantUuid: line.variant.uuid,
+        quantity: line.quantity,
+        subtotal: line.subtotal,
+        taxAmount: line.taxAmount,
+        total: line.total,
+      })),
+    };
   }
 
   // ─── Pausar ───────────────────────────────────────────────────────────────

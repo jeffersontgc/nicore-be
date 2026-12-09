@@ -7,6 +7,7 @@ import { validate } from 'class-validator';
 import { CashSessionsService } from '../../cash-registers/services/cash-sessions.service';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { InventoryPostingService } from '../../inventory/services/inventory-posting.service';
+import { IrWithholdingsService } from '../../ir-withholdings/services/ir-withholdings.service';
 import { loadVariantTaxes } from '../../stores/fiscal/purchase-vat.queries';
 import { loadCatalogTaxes } from '../../stores/fiscal/purchase-vat.queries';
 import type { CatalogTax } from '../../stores/fiscal/purchase-vat.rules';
@@ -167,6 +168,14 @@ describe('PurchaseBillingService · IVA por catálogo', () => {
           },
         },
         { provide: CashSessionsService, useValue: {} },
+        {
+          provide: IrWithholdingsService,
+          useValue: {
+            reissueForReturn: jest
+              .fn()
+              .mockResolvedValue({ voided: null, issued: null }),
+          },
+        },
       ],
     }).compile();
     service = module.get(PurchaseBillingService);

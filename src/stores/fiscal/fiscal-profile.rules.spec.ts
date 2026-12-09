@@ -9,6 +9,7 @@ import {
   findFiscalIncoherence,
   FiscalState,
   isPmdExempt,
+  pmdExemptUntil,
   todayInTimeZone,
 } from './fiscal-profile.rules';
 
@@ -135,5 +136,21 @@ describe('todayInTimeZone', () => {
     const instant = new Date('2026-03-01T03:00:00Z');
     expect(todayInTimeZone('America/Managua', instant)).toBe('2026-02-28');
     expect(todayInTimeZone('UTC', instant)).toBe('2026-03-01');
+  });
+});
+
+describe('pmdExemptUntil', () => {
+  it('devuelve null sin fecha de inicio', () => {
+    expect(pmdExemptUntil(null)).toBeNull();
+  });
+
+  it('devuelve el 31 de diciembre del tercer año contando el de inicio', () => {
+    expect(pmdExemptUntil('2025-06-01')).toBe('2027-12-31');
+  });
+
+  it('es coherente con isPmdExempt en el borde', () => {
+    const until = pmdExemptUntil('2025-06-01') as string;
+    expect(isPmdExempt('2025-06-01', until)).toBe(true);
+    expect(isPmdExempt('2025-06-01', '2028-01-01')).toBe(false);
   });
 });

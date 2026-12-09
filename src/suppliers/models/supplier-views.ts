@@ -20,6 +20,10 @@ export class SupplierRow {
   /** Régimen del proveedor. Nulo = sin declarar. */
   @Field(() => FiscalRegime, { nullable: true })
   fiscalRegime: FiscalRegime | null;
+  /** Código de retención IR por defecto. Nulo = el automático (22). */
+  @Field(() => String, { nullable: true }) irWithholdingCode: string | null;
+  /** Presenta constancia de no retención. */
+  @Field(() => Boolean) isIrWithholdingExempt: boolean;
   @Field(() => String, { nullable: true }) phone: string | null;
   @Field(() => String, { nullable: true }) email: string | null;
   @Field(() => Int) paymentTermsDays: number;
@@ -80,6 +84,10 @@ export class SupplierProfile {
   /** Régimen del proveedor. Nulo = sin declarar. */
   @Field(() => FiscalRegime, { nullable: true })
   fiscalRegime: FiscalRegime | null;
+  /** Código de retención IR por defecto. Nulo = el automático (22). */
+  @Field(() => String, { nullable: true }) irWithholdingCode: string | null;
+  /** Presenta constancia de no retención. */
+  @Field(() => Boolean) isIrWithholdingExempt: boolean;
   @Field(() => String, { nullable: true }) identityDocument: string | null;
   @Field(() => String, { nullable: true }) email: string | null;
   @Field(() => String, { nullable: true }) phone: string | null;

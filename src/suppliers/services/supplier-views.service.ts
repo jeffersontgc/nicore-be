@@ -116,6 +116,7 @@ export class SupplierViewsService {
              ${this.supplierName('sup')} AS name,
              sup.supplier_code, sup.type::text AS type, sup.status::text AS status,
              sup.tax_id, sup.fiscal_regime::text AS fiscal_regime, sup.phone, sup.email,
+             sup.ir_withholding_code, sup.is_ir_withholding_exempt,
              sup.payment_terms_days, sup.credit_limit,
              debt.balance, debt.overdue, debt.open_invoices, debt.worst_days,
              hist.last_date, hist.purchase_count, hist.last_year,
@@ -152,6 +153,8 @@ export class SupplierViewsService {
       status: row.status as string,
       taxId: row.tax_id,
       fiscalRegime: (row.fiscal_regime as FiscalRegime | null) ?? null,
+      irWithholdingCode: row.ir_withholding_code ?? null,
+      isIrWithholdingExempt: Boolean(row.is_ir_withholding_exempt),
       phone: row.phone,
       email: row.email,
       paymentTermsDays: num(row.payment_terms_days),
@@ -190,6 +193,7 @@ export class SupplierViewsService {
              sup.business_name, sup.firstname, sup.lastname, sup.supplier_code,
              sup.type::text AS type, sup.status::text AS status,
              sup.tax_id, sup.fiscal_regime::text AS fiscal_regime, sup.identity_document, sup.email, sup.phone, sup.website,
+             sup.ir_withholding_code, sup.is_ir_withholding_exempt,
              sup.payment_terms_days, sup.credit_limit, sup.notes, sup.created_at,
              debt.balance, debt.overdue, debt.open_invoices, debt.worst_days,
              hist.purchase_count, hist.purchased_total, hist.last_year,
@@ -250,6 +254,8 @@ export class SupplierViewsService {
       status: row.status as string,
       taxId: row.tax_id,
       fiscalRegime: (row.fiscal_regime as FiscalRegime | null) ?? null,
+      irWithholdingCode: row.ir_withholding_code ?? null,
+      isIrWithholdingExempt: Boolean(row.is_ir_withholding_exempt),
       identityDocument: row.identity_document,
       email: row.email,
       phone: row.phone,
@@ -478,11 +484,13 @@ export class SupplierViewsService {
       SELECT t.uuid::text AS uuid, t.created_at,
              t.transaction_type::text AS transaction_type,
              t.amount, t.balance_after, t.reference, t.notes,
-             coalesce(pu.purchase_number, pr.return_number) AS document_number,
+             CASE WHEN t.ir_withholding_id IS NOT NULL THEN irw.withholding_number
+                  ELSE coalesce(pu.purchase_number, pr.return_number) END AS document_number,
              NULLIF(btrim(concat_ws(' ', usr.firstname, usr.lastname)), '') AS user_name
       ${fromClause}
         LEFT JOIN purchases pu       ON pu.id = t.purchase_id
         LEFT JOIN purchase_returns pr ON pr.id = t.purchase_return_id
+        LEFT JOIN ir_withholdings irw ON irw.id = t.ir_withholding_id
         LEFT JOIN users usr          ON usr.id = t.created_by
        WHERE ${where}
        ORDER BY t.created_at DESC, t.id DESC
@@ -556,9 +564,14 @@ export class SupplierViewsService {
 
   // ─── Piezas compartidas ───────────────────────────────────────────────────
 
-  /** Solo la factura sube la deuda; pagar, devolver y anular la bajan. */
+  /**
+   * La factura y la retención anulada suben la deuda; pagar, devolver, anular
+   * una factura y retener la bajan.
+   */
   private sign(type: string, amount: number): number {
-    return type === 'PURCHASE' ? amount : -amount;
+    return type === 'PURCHASE' || type === 'WITHHOLDING_VOID'
+      ? amount
+      : -amount;
   }
 
   private supplierName(alias: string): string {
@@ -577,16 +590,16 @@ export class SupplierViewsService {
   private debtLateral(): string {
     return `
         LEFT JOIN LATERAL (
-          SELECT coalesce(sum(p.total - p.paid_total), 0) AS balance,
+          SELECT coalesce(sum(p.total - p.paid_total - p.withheld_amount), 0) AS balance,
                  coalesce(sum(CASE WHEN p.due_date IS NOT NULL AND p.due_date < CURRENT_DATE
-                                   THEN p.total - p.paid_total ELSE 0 END), 0) AS overdue,
+                                   THEN p.total - p.paid_total - p.withheld_amount ELSE 0 END), 0) AS overdue,
                  count(*) AS open_invoices,
                  max(CASE WHEN p.due_date IS NOT NULL AND p.due_date < CURRENT_DATE
                           THEN CURRENT_DATE - p.due_date END) AS worst_days
             FROM purchases p
            WHERE p.supplier_id = sup.id
              AND p.status <> 'CANCELLED'
-             AND p.total - p.paid_total > 0
+             AND p.total - p.paid_total - p.withheld_amount > 0
         ) debt ON TRUE`;
   }
 
@@ -607,7 +620,7 @@ export class SupplierViewsService {
                                    THEN p.total ELSE 0 END), 0) AS last_year,
                  min(p.purchase_date) AS first_date,
                  max(p.purchase_date) AS last_date,
-                 avg(CASE WHEN p.total - p.paid_total <= 0
+                 avg(CASE WHEN p.total - p.paid_total - p.withheld_amount <= 0
                           THEN (SELECT max(pay.created_at::date - p.purchase_date)
                                   FROM purchase_payments pay
                                  WHERE pay.purchase_id = p.id

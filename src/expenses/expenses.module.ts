@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CashRegistersModule } from '../cash-registers/cash-registers.module';
+import { IrWithholdingsModule } from '../ir-withholdings/ir-withholdings.module';
 import { StoresModule } from '../stores/stores.module';
 import { ExpenseCategory } from './entities/expense-category.entity';
 import { ExpenseItemTax } from './entities/expense-item-tax.entity';
@@ -29,6 +30,7 @@ import { ExpenseViewsService } from './services/expense-views.service';
   imports: [
     StoresModule,
     CashRegistersModule,
+    IrWithholdingsModule,
     TypeOrmModule.forFeature([
       ExpenseCategory,
       Expense,

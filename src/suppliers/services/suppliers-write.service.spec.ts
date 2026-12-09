@@ -149,4 +149,108 @@ describe('SuppliersWriteService (RUC)', () => {
       expect(patch).not.toHaveProperty('fiscalRegime');
     });
   });
+
+  describe('retención IR del proveedor', () => {
+    it('el alta guarda el código por defecto y la marca de exento', async () => {
+      findOne.mockResolvedValue(null);
+      await service.create(SCOPE, {
+        storeUuid: STORE_UUID,
+        businessName: 'Dra. Pérez',
+        irWithholdingCode: '27',
+        isIrWithholdingExempt: true,
+      });
+      expect(create).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          irWithholdingCode: '27',
+          isIrWithholdingExempt: true,
+        }),
+      );
+    });
+
+    it('omitidos en el alta: automático (sin código) y no exento', async () => {
+      findOne.mockResolvedValue(null);
+      await service.create(SCOPE, {
+        storeUuid: STORE_UUID,
+        businessName: 'Otra Distribuidora',
+      });
+      expect(create).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          irWithholdingCode: undefined,
+          isIrWithholdingExempt: false,
+        }),
+      );
+    });
+
+    it.each(['21', '99'])(
+      'un código que la tienda no retiene (%s) se rechaza en el alta y en la edición',
+      async (code) => {
+        findOne.mockResolvedValue(null);
+        await expect(
+          service.create(SCOPE, {
+            storeUuid: STORE_UUID,
+            businessName: 'Don Pedro',
+            irWithholdingCode: code,
+          }),
+        ).rejects.toThrow(
+          `El código ${code} no es de retenciones que hace la tienda.`,
+        );
+
+        findOne.mockResolvedValue(supplier);
+        await expect(
+          service.update(SCOPE, {
+            storeUuid: STORE_UUID,
+            uuid: SUPPLIER_UUID,
+            irWithholdingCode: code,
+          }),
+        ).rejects.toThrow('no es de retenciones que hace la tienda');
+        expect(update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('la edición cambia el código; null explícito vuelve a automático', async () => {
+      await service.update(SCOPE, {
+        storeUuid: STORE_UUID,
+        uuid: SUPPLIER_UUID,
+        irWithholdingCode: '24',
+        isIrWithholdingExempt: false,
+      });
+      expect(update).toHaveBeenLastCalledWith(expect.anything(), 7, {
+        irWithholdingCode: '24',
+        isIrWithholdingExempt: false,
+      });
+
+      await service.update(SCOPE, {
+        storeUuid: STORE_UUID,
+        uuid: SUPPLIER_UUID,
+        irWithholdingCode: null,
+      });
+      expect(update).toHaveBeenLastCalledWith(expect.anything(), 7, {
+        irWithholdingCode: null,
+      });
+    });
+
+    it('regresión: isIrWithholdingExempt null en la edición se ignora (no 500)', async () => {
+      await service.update(SCOPE, {
+        storeUuid: STORE_UUID,
+        uuid: SUPPLIER_UUID,
+        isIrWithholdingExempt: null as unknown as boolean,
+        phone: '8888-0000',
+      });
+      const patch = (update.mock.calls as unknown[][])[0][2] as object;
+      expect(patch).not.toHaveProperty('isIrWithholdingExempt');
+    });
+
+    it('omitirlos en la edición no los toca', async () => {
+      await service.update(SCOPE, {
+        storeUuid: STORE_UUID,
+        uuid: SUPPLIER_UUID,
+        phone: '8888-0000',
+      });
+      const patch = (update.mock.calls as unknown[][])[0][2] as object;
+      expect(patch).not.toHaveProperty('irWithholdingCode');
+      expect(patch).not.toHaveProperty('isIrWithholdingExempt');
+    });
+  });
 });

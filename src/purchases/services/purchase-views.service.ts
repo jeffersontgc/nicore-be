@@ -258,9 +258,9 @@ export class PurchaseViewsService {
     AND ($6::date IS NULL OR p.purchase_date <= $6::date)
     AND ($7::text IS NULL OR p.status::text = $7)
     AND ($8::boolean IS NOT TRUE
-         OR (p.status <> 'CANCELLED' AND p.total - p.paid_total > 0))
+         OR (p.status <> 'CANCELLED' AND p.total - p.paid_total - p.withheld_amount > 0))
     AND ($9::boolean IS NOT TRUE
-         OR (p.status <> 'CANCELLED' AND p.total - p.paid_total > 0
+         OR (p.status <> 'CANCELLED' AND p.total - p.paid_total - p.withheld_amount > 0
              AND p.due_date IS NOT NULL AND p.due_date < CURRENT_DATE))`;
 
     const fromClause = `
@@ -293,13 +293,19 @@ export class PurchaseViewsService {
              p.vat_credit_status::text AS vat_credit_status,
              CASE WHEN p.due_date IS NULL THEN NULL
                   ELSE (CURRENT_DATE - p.due_date) END AS days_overdue,
-             p.subtotal, p.tax_total, p.total, p.paid_total,
-             (p.total - p.paid_total) AS pending,
+             p.subtotal, p.tax_total, p.total, p.paid_total, p.withheld_amount,
+             (p.total - p.paid_total - p.withheld_amount) AS pending,
              p.created_at,
-             (SELECT count(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) AS line_count
+             (SELECT count(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) AS line_count,
+             irw.uuid::text AS ir_uuid, irw.withholding_number AS ir_number,
+             irw.code AS ir_code, irw.rate AS ir_rate,
+             irw.base_amount AS ir_base_amount, irw.amount AS ir_amount,
+             irw.withheld_on::text AS ir_withheld_on
       ${fromClause}
+        LEFT JOIN ir_withholdings irw ON irw.purchase_id = p.id
+                                     AND irw.status = 'ACTIVE'
        WHERE ${where}
-       ORDER BY (p.total - p.paid_total > 0) DESC, p.due_date NULLS LAST, p.created_at DESC
+       ORDER BY (p.total - p.paid_total - p.withheld_amount > 0) DESC, p.due_date NULLS LAST, p.created_at DESC
        LIMIT $10 OFFSET $11
       `,
       [...params, take, skip],
@@ -313,10 +319,10 @@ export class PurchaseViewsService {
       `
       SELECT count(*) AS total,
              coalesce(sum(CASE WHEN p.status <> 'CANCELLED'
-                               THEN p.total - p.paid_total ELSE 0 END), 0) AS pending,
+                               THEN p.total - p.paid_total - p.withheld_amount ELSE 0 END), 0) AS pending,
              coalesce(sum(CASE WHEN p.status <> 'CANCELLED'
                                 AND p.due_date IS NOT NULL AND p.due_date < CURRENT_DATE
-                               THEN p.total - p.paid_total ELSE 0 END), 0) AS overdue
+                               THEN p.total - p.paid_total - p.withheld_amount ELSE 0 END), 0) AS overdue
       ${fromClause}
        WHERE ${where}
       `,
@@ -348,6 +354,18 @@ export class PurchaseViewsService {
           vatCreditStatus: row.vat_credit_status as VatCreditStatus,
           total: Number(row.total),
           paidTotal: Number(row.paid_total),
+          withheldAmount: Number(row.withheld_amount),
+          irWithholding: row.ir_uuid
+            ? {
+                uuid: row.ir_uuid,
+                number: row.ir_number as string,
+                code: row.ir_code as string,
+                rate: Number(row.ir_rate),
+                baseAmount: Number(row.ir_base_amount),
+                amount: Number(row.ir_amount),
+                withheldOn: row.ir_withheld_on as string,
+              }
+            : null,
           pending: Number(row.pending),
           createdAt: new Date(row.created_at as string),
         })),
@@ -488,9 +506,9 @@ export class PurchaseViewsService {
       SELECT sup.uuid::text AS supplier_uuid,
              ${this.supplierName('sup')} AS supplier_name,
              count(*) AS invoice_count,
-             coalesce(sum(p.total - p.paid_total), 0) AS pending,
+             coalesce(sum(p.total - p.paid_total - p.withheld_amount), 0) AS pending,
              coalesce(sum(CASE WHEN p.due_date IS NOT NULL AND p.due_date < CURRENT_DATE
-                               THEN p.total - p.paid_total ELSE 0 END), 0) AS overdue,
+                               THEN p.total - p.paid_total - p.withheld_amount ELSE 0 END), 0) AS overdue,
              min(p.due_date) AS next_due_date,
              max(CASE WHEN p.due_date IS NOT NULL AND p.due_date < CURRENT_DATE
                       THEN CURRENT_DATE - p.due_date END) AS worst_days_overdue
@@ -498,7 +516,7 @@ export class PurchaseViewsService {
         JOIN suppliers sup ON sup.id = p.supplier_id
        WHERE p.store_id = ANY($1::bigint[])
          AND p.status <> 'CANCELLED'
-         AND p.total - p.paid_total > 0
+         AND p.total - p.paid_total - p.withheld_amount > 0
        GROUP BY sup.id
        ORDER BY overdue DESC, next_due_date NULLS LAST
       `,

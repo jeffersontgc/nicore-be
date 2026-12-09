@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { VatCreditSourceType } from '../../utils/enums';
 import { isValidRuc, normalizeRuc } from '../../utils/ruc';
+import { monthRange } from '../fiscal-period';
 import { VatCreditAnnex, VatCreditAnnexRow } from '../models/vat-credit-annex';
 
 const PURCHASE_DESCRIPTION = 'Compra de mercadería';
@@ -44,10 +45,7 @@ export class VatCreditAnnexService {
     month: number,
   ): Promise<VatCreditAnnex> {
     const storeId = this.singleStoreId(scope);
-    const from = `${year}-${String(month).padStart(2, '0')}-01`;
-    const nextYear = month === 12 ? year + 1 : year;
-    const nextMonth = month === 12 ? 1 : month + 1;
-    const to = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+    const { from, to } = monthRange(year, month);
 
     const [purchases, expenses, nonCreditable, returned] = await Promise.all([
       this.purchaseRows(storeId, from, to),

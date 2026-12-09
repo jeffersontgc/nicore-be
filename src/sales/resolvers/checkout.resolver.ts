@@ -1,5 +1,5 @@
 import { UseGuards } from '@nestjs/common';
-import { Args, Mutation, Resolver } from '@nestjs/graphql';
+import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
 
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
@@ -10,6 +10,7 @@ import { TenantScope } from '../../common/tenant/tenant-scope';
 import { SuccessResponse } from '../../utils/models/success';
 import { CancelSaleInput, CreateSaleInput } from '../dto/create-sale.input';
 import { CreateSaleReturnInput } from '../dto/sale-return.input';
+import { SalePreview } from '../models/sale-preview';
 import { SaleReceipt } from '../models/sale-receipt';
 import { CheckoutService } from '../services/checkout.service';
 import { SaleReturnsService } from '../services/sale-returns.service';
@@ -47,6 +48,18 @@ export class CheckoutResolver {
     @Args('input') input: CreateSaleInput,
   ): Promise<SaleReceipt> {
     return this.checkout.createSale(scope, user.id, user.tenant.id, input);
+  }
+
+  /**
+   * Totales que cobraría `createSale` con este carrito. No escribe nada ni
+   * exige caja abierta; mismos guards que cobrar.
+   */
+  @Query(() => SalePreview)
+  previewSale(
+    @Tenant() scope: TenantScope,
+    @Args('input') input: CreateSaleInput,
+  ): Promise<SalePreview> {
+    return this.checkout.previewSale(scope, input);
   }
 
   /** Guarda la venta sin cobrarla, para atender a otro cliente. */
