@@ -49,6 +49,17 @@ export const isPmdExempt = (
 };
 
 /**
+ * Último día (`YYYY-12-31`) en que el PMD está exento, o `null` sin fecha de
+ * inicio. Misma regla que `isPmdExempt`, solo la hace visible.
+ */
+export const pmdExemptUntil = (
+  operationsStartedOn: string | null,
+): string | null => {
+  if (!operationsStartedOn) return null;
+  return `${yearOf(operationsStartedOn) + PMD_EXEMPT_FISCAL_YEARS - 1}-12-31`;
+};
+
+/**
  * Tasa de PMD efectiva para el período: `null` si el régimen no es `GENERAL`
  * (cuota fija no lo paga; sin declarar es desconocido), `0` si está exento.
  */

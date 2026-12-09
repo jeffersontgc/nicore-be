@@ -77,6 +77,18 @@ export enum TaxpayerSize {
   RESTO = 'RESTO',
 }
 
+/** Si la liquidación mensual de IVA/PMD se puede calcular para la tienda. */
+export enum FiscalReturnAvailability {
+  AVAILABLE = 'AVAILABLE',
+  MISSING_FISCAL_REGIME = 'MISSING_FISCAL_REGIME',
+  NOT_GENERAL_REGIME = 'NOT_GENERAL_REGIME',
+}
+
+/** Motivo de la exención del PMD. */
+export enum PmdExemptReason {
+  NEW_BUSINESS = 'NEW_BUSINESS',
+}
+
 /**
  * Tipo de un impuesto del catálogo. `GRAVADO` lleva tasa > 0; el resto va con
  * tasa 0 pero se reporta aparte (exento, exonerado, exportación a 0 %).
@@ -667,6 +679,10 @@ registerEnumType(FiscalRegime, { name: 'FiscalRegime' });
 registerEnumType(TaxpayerPersonType, { name: 'TaxpayerPersonType' });
 registerEnumType(TaxpayerSize, { name: 'TaxpayerSize' });
 registerEnumType(TaxClassification, { name: 'TaxClassification' });
+registerEnumType(FiscalReturnAvailability, {
+  name: 'FiscalReturnAvailability',
+});
+registerEnumType(PmdExemptReason, { name: 'PmdExemptReason' });
 registerEnumType(VatCreditStatus, { name: 'VatCreditStatus' });
 registerEnumType(VatCreditSourceType, { name: 'VatCreditSourceType' });
 registerEnumType(BranchStatus, { name: 'BranchStatus' });

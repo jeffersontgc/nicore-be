@@ -625,8 +625,8 @@ En orden de dependencia, no de tamaño:
    **resuelto** (ver `sales-history.md` y `taxes.md`). Quedan proforma,
    contingencia, imprimir la nota de crédito y ESC/POS.
 5. ~~**IVA de compras y gastos por catálogo** (6), con régimen del proveedor~~ — **resuelto (backend)**; la prorrata queda como deuda.
-6. **Liquidación mensual IVA y PMD** (9) y **planilla de ingresos por sucursal** (10).
-7. **Exportación Excel de anexos** con layout versionado (2).
+6. **Liquidación mensual IVA y PMD** (9) — **parcial (backend)**: `monthlyTaxReturn` calcula débito, crédito, saldo y PMD; no arrastra el saldo a favor anterior ni acredita retenciones que le hicieron. **Pendiente:** la **planilla de ingresos por sucursal** (10).
+7. **Exportación Excel de anexos** con layout versionado (2) — **parcial (backend)**: `vatCreditAnnexFile` genera el anexo de crédito fiscal (layout `DGI-2015`). Pendiente: planilla de ingresos y retenciones (plantilla v2.0).
 8. **Retenciones** (8).
 9. **Libros en PDF foliados**, numeración por tipo (12) e **inventario al cierre** (11).
 10. **Tipo de cambio en documentos** (13).
@@ -659,3 +659,5 @@ En orden de dependencia, no de tamaño:
 11. Notas de crédito y débito: ¿numeración propia o compartida, referencia
     obligatoria, plazo? ¿El tiquete del POS vale como factura de contado a
     consumidor final?
+12. Anexo de crédito fiscal (valores por defecto aplicados, a confirmar): columna H «Código Renglón» va vacía; columna F «Ingreso sin IVA» es la base gravada de las líneas con IVA (¿o el total sin IVA del documento?); columna E se escribe como fecha de Excel `dd/mm/yyyy` (¿o texto?).
+13. PMD: la exención se aplica por 3 años calendario contando el de inicio (¿o 3 períodos fiscales completos?), y la base incluye ventas netas exentas, exoneradas y de exportación (¿corresponde?).
