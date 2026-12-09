@@ -13,8 +13,8 @@ import { RoleScope, UserStatus, UserTenantStatus } from '../../utils/enums';
 const seedSuperAdmin = async (): Promise<void> => {
   const email = 'console@nicore.root';
   const password = 'NicoreConsole$2027!';
-  const firstname = 'SUPER';
-  const lastname = 'ADMINS';
+  const firstname = 'NICORE';
+  const lastname = 'CONSOLE';
 
   await source.initialize();
 
