@@ -6,6 +6,10 @@
     "test",
     "dist",
     "**/*spec.ts",
-    "ormconfig.ts"
+    "ormconfig.ts",
+    // La semilla importa `ormconfig.ts` (fuera de `src/`): compilarla movería la
+    // salida a `dist/src/` y rompería `node dist/main` y la ruta de los assets.
+    // Se ejecuta con ts-node (`yarn seed:system`).
+    "src/database/seeds/system-user.seed.ts"
   ]
 }
