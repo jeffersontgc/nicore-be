@@ -59,4 +59,22 @@ export class PlatformStoresResolver {
   ): Promise<SuccessResponse> {
     return this.platformStoresService.create(input, user.id, request);
   }
+
+  /**
+   * Enciende o apaga el cobro de IVA. Encenderlo fija el régimen en GENERAL.
+   */
+  @Mutation(() => SuccessResponse)
+  setPlatformStoreTaxEnabled(
+    @CurrentUser() user: ValidatedUser,
+    @ReqInfo() request: RequestInfo,
+    @Args('storeUuid', { type: () => String }) storeUuid: string,
+    @Args('taxEnabled', { type: () => Boolean }) taxEnabled: boolean,
+  ): Promise<SuccessResponse> {
+    return this.platformStoresService.setTaxEnabled(
+      storeUuid,
+      taxEnabled,
+      user.id,
+      request,
+    );
+  }
 }

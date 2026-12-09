@@ -1,5 +1,7 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
 
+import { FiscalRegime } from '../../utils/enums';
+
 /**
  * Una fila del directorio de proveedores.
  *
@@ -15,6 +17,9 @@ export class SupplierRow {
   @Field(() => String) type: string;
   @Field(() => String) status: string;
   @Field(() => String, { nullable: true }) taxId: string | null;
+  /** Régimen del proveedor. Nulo = sin declarar. */
+  @Field(() => FiscalRegime, { nullable: true })
+  fiscalRegime: FiscalRegime | null;
   @Field(() => String, { nullable: true }) phone: string | null;
   @Field(() => String, { nullable: true }) email: string | null;
   @Field(() => Int) paymentTermsDays: number;
@@ -72,6 +77,9 @@ export class SupplierProfile {
   @Field(() => String) type: string;
   @Field(() => String) status: string;
   @Field(() => String, { nullable: true }) taxId: string | null;
+  /** Régimen del proveedor. Nulo = sin declarar. */
+  @Field(() => FiscalRegime, { nullable: true })
+  fiscalRegime: FiscalRegime | null;
   @Field(() => String, { nullable: true }) identityDocument: string | null;
   @Field(() => String, { nullable: true }) email: string | null;
   @Field(() => String, { nullable: true }) phone: string | null;

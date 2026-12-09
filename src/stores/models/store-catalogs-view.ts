@@ -1,6 +1,6 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
 
-import { PaymentMethodType } from '../../utils/enums';
+import { PaymentMethodType, TaxClassification } from '../../utils/enums';
 
 /**
  * Los catálogos de la tienda, con **cuánto se usan**.
@@ -17,6 +17,8 @@ export class CatalogTaxRow {
   @Field(() => String) code: string;
   /** Fracción: el 15 % es `0.15`. Ver docs/taxes.md. */
   @Field(() => Float) rate: number;
+  /** Gravado, exento, exonerado o exportación (estos tres con tasa 0). */
+  @Field(() => TaxClassification) classification: TaxClassification;
   /** Si el precio del estante ya lo lleva dentro. */
   @Field(() => Boolean) isInclusive: boolean;
   @Field(() => Boolean) isActive: boolean;

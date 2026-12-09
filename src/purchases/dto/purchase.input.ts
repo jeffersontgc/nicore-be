@@ -2,6 +2,7 @@ import { Field, Float, InputType } from '@nestjs/graphql';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsDateString,
   IsNumber,
@@ -9,10 +10,13 @@ import {
   IsString,
   IsUUID,
   Length,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+
+import { MAX_VAT_ROUNDING_ADJUSTMENT } from '../../stores/fiscal/purchase-vat.rules';
 
 /* ─── Orden de compra ──────────────────────────────────────────────────── */
 
@@ -220,12 +224,19 @@ export class InvoiceLineInput {
   @Field(() => Float, { nullable: true })
   discountAmount?: number;
 
-  /** Impuesto de la línea, tal como viene en el papel del proveedor. */
+  /**
+   * Impuestos del catálogo que lleva la línea (IVA sobre la base sin IVA).
+   *
+   * Omitido = los impuestos activos de la variante (ninguno si el proveedor es
+   * de cuota fija); `[]` = sin impuesto. Máximo 5, sin repetir.
+   */
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @Field(() => Float, { nullable: true })
-  taxAmount?: number;
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  @Field(() => [String], { nullable: true })
+  taxUuids?: string[];
 }
 
 /**
@@ -269,6 +280,23 @@ export class CreatePurchaseInvoiceInput {
   @IsDateString()
   @Field(() => String, { nullable: true })
   purchaseDate?: string;
+
+  /** Fecha de emisión del papel (YYYY-MM-DD). Omitida = `purchaseDate`. */
+  @IsOptional()
+  @IsDateString()
+  @Field(() => String, { nullable: true })
+  supplierInvoiceDate?: string;
+
+  /**
+   * Ajuste de redondeo del IVA para cuadrar con el papel, entre -1,00 y 1,00.
+   * Se suma al impuesto gravado de mayor monto.
+   */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(-MAX_VAT_ROUNDING_ADJUSTMENT)
+  @Max(MAX_VAT_ROUNDING_ADJUSTMENT)
+  @Field(() => Float, { nullable: true })
+  taxAdjustment?: number;
 
   /**
    * Cuándo hay que pagarla.

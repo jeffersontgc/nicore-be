@@ -11,7 +11,12 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { UserTenant } from '../../users/entities/user-tenant.entity';
-import { StoreStatus } from '../../utils/enums';
+import {
+  FiscalRegime,
+  StoreStatus,
+  TaxpayerPersonType,
+  TaxpayerSize,
+} from '../../utils/enums';
 import { BusinessType } from './business-type.entity';
 
 /**
@@ -66,7 +71,7 @@ export class Store {
   /** Identificación tributaria (RUC/NIT/RFC). */
   @Column({ name: 'tax_id', type: 'varchar', length: 100, nullable: true })
   @Field(() => String, { nullable: true })
-  taxId?: string;
+  taxId?: string | null;
 
   /** Correo electrónico de contacto. */
   @Column({ name: 'email', type: 'varchar', length: 255, nullable: true })
@@ -108,6 +113,59 @@ export class Store {
   })
   @Field(() => String)
   timezone: string;
+
+  /** Régimen ante la DGI. Nulo = sin declarar. Ver docs/taxes.md. */
+  @Column({
+    name: 'fiscal_regime',
+    type: 'enum',
+    enum: FiscalRegime,
+    enumName: 'fiscal_regime',
+    nullable: true,
+  })
+  @HideField()
+  fiscalRegime?: FiscalRegime | null;
+
+  /** Persona natural o jurídica. Nulo = sin declarar. */
+  @Column({
+    name: 'taxpayer_person_type',
+    type: 'enum',
+    enum: TaxpayerPersonType,
+    enumName: 'taxpayer_person_type',
+    nullable: true,
+  })
+  @HideField()
+  taxpayerPersonType?: TaxpayerPersonType | null;
+
+  /** Categoría de contribuyente (define la tasa del PMD). */
+  @Column({
+    name: 'taxpayer_size',
+    type: 'enum',
+    enum: TaxpayerSize,
+    enumName: 'taxpayer_size',
+    default: TaxpayerSize.RESTO,
+  })
+  @HideField()
+  taxpayerSize: TaxpayerSize;
+
+  /** Si la tienda es agente retenedor. */
+  @Column({ name: 'is_withholding_agent', type: 'boolean', default: false })
+  @HideField()
+  isWithholdingAgent: boolean;
+
+  /** Municipio (texto libre). */
+  @Column({
+    name: 'municipality',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  @HideField()
+  municipality?: string | null;
+
+  /** Inicio de operaciones, YYYY-MM-DD. Base de la exención del PMD. */
+  @Column({ name: 'operations_started_on', type: 'date', nullable: true })
+  @HideField()
+  operationsStartedOn?: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   @Field(() => Date)

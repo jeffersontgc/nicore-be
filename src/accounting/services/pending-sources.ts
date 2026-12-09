@@ -97,6 +97,22 @@ export const PENDING_SOURCES: PendingSource[] = [
          AND ${unposted('p', 'PURCHASE', 'p.store_id')}`,
   },
   {
+    type: 'PURCHASE_RETURN',
+    needsTimezone: true,
+    label: 'Devoluciones a proveedores',
+    // Solo las devoluciones con `vat_credit_status` (las registradas con IVA).
+    sql: `
+      SELECT count(*)::text AS total, coalesce(sum(r.total), 0) AS amount,
+             min((coalesce(r.completed_at, r.created_at) AT TIME ZONE $4)::date)::text AS oldest,
+             max((coalesce(r.completed_at, r.created_at) AT TIME ZONE $4)::date)::text AS newest
+        FROM purchase_returns r
+       WHERE r.store_id = $1
+         AND r.status = 'COMPLETED'
+         AND r.vat_credit_status IS NOT NULL
+         AND (coalesce(r.completed_at, r.created_at) AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
+         AND ${unposted('r', 'PURCHASE_RETURN', 'r.store_id')}`,
+  },
+  {
     type: 'PURCHASE_PAYMENT',
     needsTimezone: true,
     label: 'Pagos a proveedores',

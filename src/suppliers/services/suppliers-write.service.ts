@@ -12,6 +12,7 @@ import { TenantScope } from '../../common/tenant/tenant-scope';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
 import { SupplierStatus, SupplierType } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
+import { resolveTaxIdChange, resolveTaxIdForCreate } from '../../utils/ruc';
 import { Supplier } from '../entities/supplier.entity';
 import { SupplierAddress } from '../entities/supplier-address.entity';
 import { SupplierContact } from '../entities/supplier-contact.entity';
@@ -81,7 +82,8 @@ export class SuppliersWriteService {
           firstname: input.firstname?.trim() || undefined,
           lastname: input.lastname?.trim() || undefined,
           supplierCode: code,
-          taxId: input.taxId?.trim() || undefined,
+          taxId: resolveTaxIdForCreate(input.taxId),
+          fiscalRegime: input.fiscalRegime,
           email: input.email?.trim() || undefined,
           phone: input.phone?.trim() || undefined,
           status: SupplierStatus.ACTIVE,
@@ -115,6 +117,8 @@ export class SuppliersWriteService {
       // El parche se arma suelto porque TypeORM no admite `null` en el tipo de
       // una columna declarada opcional, aunque la columna sí lo acepte y sea la
       // única forma de vaciarla.
+      const taxIdChange = resolveTaxIdChange(input.taxId, supplier.taxId);
+
       const patch: Record<string, unknown> = {
         ...(input.businessName !== undefined && {
           businessName: trimmed(input.businessName),
@@ -125,7 +129,10 @@ export class SuppliersWriteService {
         ...(input.lastname !== undefined && {
           lastname: trimmed(input.lastname),
         }),
-        ...(input.taxId !== undefined && { taxId: trimmed(input.taxId) }),
+        ...(taxIdChange.changed && { taxId: taxIdChange.value }),
+        ...(input.fiscalRegime !== undefined && {
+          fiscalRegime: input.fiscalRegime,
+        }),
         ...(input.email !== undefined && { email: trimmed(input.email) }),
         ...(input.phone !== undefined && { phone: trimmed(input.phone) }),
         ...(input.paymentTermsDays !== undefined && {

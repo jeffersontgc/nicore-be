@@ -1,5 +1,7 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
 
+import { VatCreditStatus } from '../../utils/enums';
+
 /**
  * Una fila de la lista de gastos.
  *
@@ -20,6 +22,11 @@ export class ExpenseRow {
   @Field(() => String, { nullable: true }) supplierName: string | null;
   @Field(() => String, { nullable: true }) employeeName: string | null;
   @Field(() => String, { nullable: true }) vendorReference: string | null;
+  /** Fecha de emisión del papel; si no se guardó, la del gasto. */
+  @Field(() => Date) vendorDocumentDate: Date;
+  /** RUC del emisor (tecleado o copiado de la ficha). */
+  @Field(() => String, { nullable: true }) vendorTaxId: string | null;
+  @Field(() => String, { nullable: true }) vendorName: string | null;
   @Field(() => String, { nullable: true }) description: string | null;
 
   /** Las categorías del gasto, ya resumidas. */
@@ -28,6 +35,10 @@ export class ExpenseRow {
 
   @Field(() => Float) subtotal: number;
   @Field(() => Float) taxTotal: number;
+  /** Ajuste de redondeo del IVA incluido en `taxTotal`. */
+  @Field(() => Float) taxAdjustment: number;
+  /** Si el IVA es crédito fiscal y, si no, por qué. */
+  @Field(() => VatCreditStatus) vatCreditStatus: VatCreditStatus;
   @Field(() => Float) total: number;
   @Field(() => Float) paidTotal: number;
   @Field(() => Float) outstanding: number;
@@ -82,6 +93,8 @@ export class ExpenseLineRow {
   @Field(() => Float) quantity: number;
   @Field(() => Float) unitAmount: number;
   @Field(() => Float) taxAmount: number;
+  /** Impuestos del catálogo de la línea. Vacío si no lleva. */
+  @Field(() => [String]) taxUuids: string[];
   @Field(() => Float) subtotal: number;
   @Field(() => Float) total: number;
 }

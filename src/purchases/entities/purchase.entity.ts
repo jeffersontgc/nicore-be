@@ -16,7 +16,7 @@ import { StoreBranch } from '../../stores/entities/store-branch.entity';
 import { Store } from '../../stores/entities/store.entity';
 import { Supplier } from '../../suppliers/entities/supplier.entity';
 import { User } from '../../users/entities/user.entity';
-import { PurchaseStatus } from '../../utils/enums';
+import { PurchaseStatus, VatCreditStatus } from '../../utils/enums';
 import { PurchaseItem } from './purchase-item.entity';
 import { PurchaseOrder } from './purchase-order.entity';
 import { PurchaseReceipt } from './purchase-receipt.entity';
@@ -121,6 +121,31 @@ export class Purchase {
   @Field(() => String, { nullable: true })
   supplierInvoiceNumber?: string;
 
+  /** Fecha de emisión del papel del proveedor. Nulo = la de registro. */
+  @Column({ name: 'supplier_invoice_date', type: 'date', nullable: true })
+  @Field(() => String, { nullable: true })
+  supplierInvoiceDate?: string;
+
+  /** RUC del proveedor al registrar la compra (snapshot). */
+  @Column({
+    name: 'supplier_tax_id',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  supplierTaxId?: string;
+
+  /** Nombre o razón social del proveedor al registrar la compra (snapshot). */
+  @Column({
+    name: 'supplier_name',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  supplierName?: string;
+
   /** Estado de la compra. */
   @Column({
     name: 'status',
@@ -184,6 +209,27 @@ export class Purchase {
   })
   @Field(() => Float)
   taxTotal: number;
+
+  /** Ajuste de redondeo del IVA para cuadrar con el papel (±1,00). */
+  @Column({
+    name: 'tax_adjustment',
+    type: 'numeric',
+    precision: 15,
+    scale: 2,
+    default: 0,
+  })
+  @Field(() => Float)
+  taxAdjustment: number;
+
+  /** Si el IVA es crédito fiscal y, si no, por qué. Congelado al crear. */
+  @Column({
+    name: 'vat_credit_status',
+    type: 'enum',
+    enum: VatCreditStatus,
+    enumName: 'vat_credit_status',
+  })
+  @Field(() => VatCreditStatus)
+  vatCreditStatus: VatCreditStatus;
 
   /** Total de la compra. */
   @Column({ type: 'numeric', precision: 15, scale: 2, default: 0 })

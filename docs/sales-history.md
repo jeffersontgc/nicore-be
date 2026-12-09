@@ -89,6 +89,42 @@ suman, los saldos no.
 Las canceladas **se muestran pero no suman**: esconderlas hace que el dueño
 cuente tickets y no le dé.
 
+## Numeración: ticket y factura
+
+Cada venta cobrada lleva un número por sucursal, de la tabla `document_sequences`
+(`DocumentSequencesService.next`, una sola sentencia, dentro de la transacción de
+la venta: un rollback no deja huecos).
+
+| Documento | `document_type` | Número | Cuándo |
+|---|---|---|---|
+| Ticket | `RECEIPT` | `V-000123` | Por defecto |
+| Factura | `INVOICE` | `A-000001` (`<serie>-` + 6 dígitos) | `createSale` con `issueInvoice: true` |
+| Pausada | `RECEIPT` (`DRAFT`) | `PAUSA-xxxxxxxx` | `parkSale`; no consume número |
+
+- **La serie vive en la sucursal** (`store_branches.invoice_series`, 1 a 5 letras o
+  números en mayúsculas; `V`, `NC` y `PAUSA` reservadas; única por tienda aunque
+  la sucursal se borre). Se edita con `updateBranch` y **queda fija desde que se
+  emite la primera factura** (existe la fila `document_sequences` `INVOICE`); el
+  cobro lee la serie con `FOR SHARE` y `updateBranch` bloquea con `FOR UPDATE`,
+  así no se cruzan.
+- **La autorización DGI** (número y fecha) también es de la sucursal, siempre
+  editable y opcional: si falta, la factura sale sin ella. La venta guarda una
+  **copia** (`sales.invoice_series`, `dgi_authorization_*`) para que la
+  reimpresión muestre la autorización con la que se emitió.
+- **Quién puede facturar** (`InvoiceIssuerService`, usado por `posInvoicing` y por
+  el cobro): régimen fiscal declarado, RUC válido de la tienda, razón social y serie
+  de la sucursal. Si falta algo se rechaza **la factura**, no la venta, y no se
+  reserva número.
+- **Copia del cliente**: `sales.customer_name` y `customer_tax_id` se escriben en
+  toda venta cobrada. Manda lo tecleado (`customerTaxId` se normaliza y valida;
+  `customerName` se recorta); si no, la ficha del cliente registrado (su RUC solo
+  si es válido). Hay RUC sin nombre → error. El RUC tecleado no se guarda en la
+  ficha del cliente.
+- **Anulada**: conserva su número y queda `CANCELLED`; el comprobante imprime
+  ANULADA. El número no se reutiliza.
+- **Lectura del comprobante**: `saleDocument(storeUuid, uuid)` y
+  `posInvoicing(storeUuid, branchUuid)` (ver `api.md`).
+
 ## Regla 4 · El vendedor es `created_by`, no `sale_sellers`
 
 Hay dos campos que parecen lo mismo y no lo son:

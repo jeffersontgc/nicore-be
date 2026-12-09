@@ -510,8 +510,11 @@ export class AccountingSetupService {
    * la da la misma base que después compara las fechas, y no hay dos criterios
    * sobre qué día es hoy.
    */
-  private async todayInStore(storeId: number): Promise<string> {
-    const [row]: Row[] = await this.dataSource.query(
+  async todayInStore(
+    storeId: number,
+    manager?: EntityManager,
+  ): Promise<string> {
+    const [row]: Row[] = await (manager ?? this.dataSource).query(
       `SELECT (CURRENT_TIMESTAMP AT TIME ZONE
                  coalesce(s.timezone, 'America/Managua'))::date::text AS hoy
          FROM stores s WHERE s.id = $1`,

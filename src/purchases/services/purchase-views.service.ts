@@ -8,6 +8,7 @@ import {
   PurchaseReceiptStatus,
   PurchaseReturnStatus,
   PurchaseStatus,
+  VatCreditStatus,
 } from '../../utils/enums';
 import {
   PayableRow,
@@ -21,6 +22,7 @@ import {
   PurchaseReceiptsView,
   PurchaseReturnRow,
   PurchaseReturnsView,
+  VariantTaxDefault,
 } from '../models/purchase-views';
 import {
   FetchInvoicesViewArgs,
@@ -286,6 +288,9 @@ export class PurchaseViewsService {
              ${this.supplierName('sup')} AS supplier_name,
              b.name AS branch_name,
              p.purchase_date, p.due_date,
+             coalesce(p.supplier_invoice_date, p.purchase_date) AS supplier_invoice_date,
+             p.supplier_tax_id, p.tax_adjustment,
+             p.vat_credit_status::text AS vat_credit_status,
              CASE WHEN p.due_date IS NULL THEN NULL
                   ELSE (CURRENT_DATE - p.due_date) END AS days_overdue,
              p.subtotal, p.tax_total, p.total, p.paid_total,
@@ -331,12 +336,16 @@ export class PurchaseViewsService {
           supplierName: row.supplier_name as string,
           branchName: row.branch_name as string,
           purchaseDate: new Date(row.purchase_date as string),
+          supplierInvoiceDate: new Date(row.supplier_invoice_date as string),
+          supplierTaxId: row.supplier_tax_id,
           dueDate: row.due_date ? new Date(row.due_date) : null,
           daysOverdue:
             row.days_overdue === null ? null : Number(row.days_overdue),
           lineCount: Number(row.line_count),
           subtotal: Number(row.subtotal),
           taxTotal: Number(row.tax_total),
+          taxAdjustment: Number(row.tax_adjustment),
+          vatCreditStatus: row.vat_credit_status as VatCreditStatus,
           total: Number(row.total),
           paidTotal: Number(row.paid_total),
           pending: Number(row.pending),
@@ -385,7 +394,7 @@ export class PurchaseViewsService {
       SELECT r.uuid::text AS uuid, r.return_number, r.status::text AS status,
              ${this.supplierName('sup')} AS supplier_name,
              b.name AS branch_name,
-             p.purchase_number, r.reason, r.total, r.created_at,
+             p.purchase_number, r.reason, r.subtotal, r.tax_total, r.total, r.created_at,
              count(i.id) AS line_count
       ${fromClause}
         LEFT JOIN purchases p ON p.id = r.purchase_id
@@ -415,11 +424,53 @@ export class PurchaseViewsService {
         purchaseNumber: row.purchase_number,
         reason: row.reason,
         lineCount: Number(row.line_count),
+        subtotal: Number(row.subtotal),
+        taxTotal: Number(row.tax_total),
         total: Number(row.total),
         createdAt: new Date(row.created_at as string),
       })),
       Number(count.total),
     );
+  }
+
+  // ─── Impuestos por defecto ────────────────────────────────────────────────
+
+  /**
+   * Impuestos activos de cada variante, en una consulta. Las variantes ajenas o
+   * inexistentes se omiten sin error; una variante sin impuestos trae `[]`.
+   */
+  async findVariantTaxDefaults(
+    scope: TenantScope,
+    variantUuids: string[],
+  ): Promise<VariantTaxDefault[]> {
+    if (variantUuids.length === 0) return [];
+
+    const rows: Array<{ variant_uuid: string; tax_uuids: string[] }> =
+      await this.dataSource.query(
+        `
+        SELECT pv.uuid::text AS variant_uuid,
+               coalesce(
+                 array_agg(t.uuid::text ORDER BY t.id)
+                   FILTER (WHERE t.id IS NOT NULL),
+                 '{}'
+               ) AS tax_uuids
+          FROM product_variants pv
+          LEFT JOIN product_variant_taxes pvt ON pvt.product_variant_id = pv.id
+          LEFT JOIN taxes t ON t.id = pvt.tax_id
+                           AND t.is_active = true
+                           AND t.store_id = pv.store_id
+         WHERE pv.store_id = ANY($1::bigint[])
+           AND pv.uuid = ANY($2::uuid[])
+           AND pv.deleted_at IS NULL
+         GROUP BY pv.uuid
+        `,
+        [scope.effectiveStoreIds, variantUuids],
+      );
+
+    return rows.map((row) => ({
+      variantUuid: row.variant_uuid,
+      taxUuids: row.tax_uuids,
+    }));
   }
 
   // ─── Lo que hay que pagar ─────────────────────────────────────────────────

@@ -148,10 +148,17 @@ export const seedPurchases = async (
   // ventas—. Es el guard correcto del servicio: la plata que sale de la gaveta
   // tiene que quedar registrada o el arqueo no cuadra. Y además es lo que hace
   // una ferretería: al distribuidor se le transfiere.
-  const total1 = basket1.reduce(
-    (sum, item) => sum + costOf(item.sku) * item.quantity,
-    0,
-  );
+  //
+  // Se paga sobre el total real de la factura (con el IVA que calculó el
+  // servicio desde el catálogo) y no sobre uno recalculado acá sin IVA: de lo
+  // contrario la factura quedaría PARTIALLY_PAID.
+  const [{ total: invoice1Total }] = await ctx.dataSource.query<
+    Array<{ total: string }>
+  >(`SELECT total FROM purchases WHERE uuid = $1 AND store_id = $2`, [
+    invoice1,
+    ctx.storeId,
+  ]);
+  const total1 = Number(invoice1Total);
 
   await billing.pay(ctx.scope, ctx.ownerUserId, {
     storeUuid: ctx.storeUuid,
@@ -164,7 +171,10 @@ export const seedPurchases = async (
   await billing.pay(ctx.scope, ctx.ownerUserId, {
     storeUuid: ctx.storeUuid,
     uuid: invoice1,
-    amount: Math.round(total1 * 0.4 * 100) / 100,
+    // El resto exacto y no `total1 × 0,4`: el redondeo de dos pagos
+    // porcentuales puede dejar un centavo sin pagar.
+    amount:
+      Math.round((total1 - Math.round(total1 * 0.6 * 100) / 100) * 100) / 100,
     paymentMethodUuid: transfer.uuid,
     reference: 'TRANSF-55870',
   });

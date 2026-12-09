@@ -104,7 +104,7 @@ export class PurchaseOrdersService {
           createdBy: userId,
           orderNumber,
           status: PurchaseOrderStatus.DRAFT,
-          orderDate: new Date().toISOString().slice(0, 10),
+          orderDate: ctx.today,
           expectedDate: input.expectedDate?.slice(0, 10),
           supplierReference: input.supplierReference?.trim(),
           currencyCode: ctx.currencyCode,

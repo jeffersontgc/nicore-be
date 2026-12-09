@@ -10,19 +10,35 @@ import { v4 as uuidv4 } from 'uuid';
 import { CashSessionsService } from '../../cash-registers/services/cash-sessions.service';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { InventoryPostingService } from '../../inventory/services/inventory-posting.service';
+import {
+  allocateVatAdjustment,
+  CatalogTax,
+  computeLineTaxes,
+  LineTaxRow,
+  resolveReturnVatCreditStatus,
+  resolveVatCreditStatus,
+  sumTaxAmounts,
+} from '../../stores/fiscal/purchase-vat.rules';
+import {
+  loadCatalogTaxes,
+  loadVariantTaxes,
+} from '../../stores/fiscal/purchase-vat.queries';
 import { DocumentSequencesService } from '../../stores/services/document-sequences.service';
 import { SupplierAccountService } from '../../suppliers/services/supplier-account.service';
 import {
   CashMovementType,
   DocumentType,
+  FiscalRegime,
   PaymentMethodType,
   PurchasePaymentStatus,
   PurchaseReturnStatus,
   PurchaseStatus,
+  TaxClassification,
 } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
 import { Purchase } from '../entities/purchase.entity';
 import { PurchaseItem } from '../entities/purchase-item.entity';
+import { PurchaseItemTax } from '../entities/purchase-item-tax.entity';
 import { PurchasePayment } from '../entities/purchase-payment.entity';
 import { PurchaseReceipt } from '../entities/purchase-receipt.entity';
 import { PurchaseReturn } from '../entities/purchase-return.entity';
@@ -113,18 +129,46 @@ export class PurchaseBillingService {
         );
       }
 
-      const priced = input.lines.map((line) => {
+      const purchaseDate = input.purchaseDate?.slice(0, 10) ?? ctx.today;
+      const supplierInvoiceDate = input.supplierInvoiceDate?.slice(0, 10);
+      if (supplierInvoiceDate && supplierInvoiceDate > purchaseDate) {
+        throw new BadRequestException(
+          'La fecha de la factura no puede ser posterior a la de registro.',
+        );
+      }
+
+      const lineTaxes = await this.resolveLineTaxes(
+        manager,
+        ctx.storeId,
+        supplier.fiscalRegime,
+        input.lines,
+        variants,
+      );
+
+      const base = input.lines.map((line, index) => {
         const variant = variants.get(line.variantUuid)!;
         const gross = line.unitCost * line.quantity;
         const discount = line.discountAmount ?? 0;
-        const tax = line.taxAmount ?? 0;
+        const subtotal = this.context.round(gross - discount);
         return {
           line,
           variant,
-          subtotal: this.context.round(gross - discount),
+          subtotal,
           discount: this.context.round(discount),
-          tax: this.context.round(tax),
-          total: this.context.round(gross - discount + tax),
+          taxes: computeLineTaxes(subtotal, lineTaxes[index]),
+        };
+      });
+
+      const taxAdjustment = this.context.round(input.taxAdjustment ?? 0);
+      const adjusted = allocateVatAdjustment(base, taxAdjustment);
+      const priced = base.map((item, index) => {
+        const taxes: LineTaxRow[] = adjusted[index].taxes;
+        const tax = sumTaxAmounts(taxes);
+        return {
+          ...item,
+          taxes,
+          tax,
+          total: this.context.round(item.subtotal + tax),
         };
       });
 
@@ -140,6 +184,15 @@ export class PurchaseBillingService {
       const total = this.context.round(
         priced.reduce((sum, item) => sum + item.total, 0),
       );
+
+      const vatCreditStatus = resolveVatCreditStatus({
+        vatTotal: taxTotal,
+        storeTaxEnabled: ctx.taxEnabled,
+        storeRegime: ctx.storeRegime,
+        supplierRegime: supplier.fiscalRegime,
+        supplierTaxId: supplier.taxId,
+        documentNumber: input.supplierInvoiceNumber ?? null,
+      });
 
       const paidNow = this.context.round(input.paidNow ?? 0);
       if (paidNow > total) {
@@ -169,21 +222,23 @@ export class PurchaseBillingService {
           purchaseNumber,
           supplierInvoiceNumber: input.supplierInvoiceNumber?.trim(),
           status: this.resolveStatus(paidNow, credit),
-          purchaseDate: (input.purchaseDate ?? new Date().toISOString()).slice(
-            0,
-            10,
-          ),
+          purchaseDate,
+          supplierInvoiceDate,
+          supplierTaxId: supplier.taxId ?? undefined,
+          supplierName: supplier.legalName ?? undefined,
           // Sin vencimiento explícito se calcula con el plazo del proveedor: es
           // lo que ordena la lista de lo que hay que pagar esta semana, y
           // dejarlo vacío la deja sin orden.
           dueDate:
             input.dueDate?.slice(0, 10) ??
-            this.addDays(input.purchaseDate, supplier.paymentTermsDays),
+            this.addDays(purchaseDate, supplier.paymentTermsDays),
           currencyCode: ctx.currencyCode,
           exchangeRate: 1,
           subtotal,
           discountTotal,
           taxTotal,
+          taxAdjustment,
+          vatCreditStatus,
           total,
           paidTotal: paidNow,
           creditAmount: credit,
@@ -193,7 +248,7 @@ export class PurchaseBillingService {
       );
 
       for (const item of priced) {
-        await manager.insert(PurchaseItem, {
+        const inserted = await manager.insert(PurchaseItem, {
           uuid: uuidv4(),
           purchaseId: purchase.id,
           productVariantId: item.variant.id,
@@ -206,6 +261,20 @@ export class PurchaseBillingService {
           subtotal: item.subtotal,
           total: item.total,
         });
+        const purchaseItemId = Number(inserted.identifiers[0].id);
+
+        // Una fila por impuesto aunque el monto sea 0 (exento): es el snapshot
+        // del nombre, la tasa y el tipo con que se registró la línea.
+        for (const tax of item.taxes) {
+          await manager.insert(PurchaseItemTax, {
+            purchaseItemId,
+            taxId: tax.taxId,
+            taxName: tax.name,
+            taxRate: tax.rate,
+            taxClassification: tax.classification,
+            taxAmount: tax.amount,
+          });
+        }
       }
 
       if (paidNow > 0) {
@@ -282,7 +351,6 @@ export class PurchaseBillingService {
         storeId,
         branchId: purchase.storeBranchId,
         currencyCode: purchase.currencyCode,
-        taxEnabled: false,
       };
 
       await this.writePayment(manager, {
@@ -433,19 +501,43 @@ export class PurchaseBillingService {
         'DC-',
       );
 
-      const priced = input.lines.map((line) => {
+      const lineTaxes = await this.resolveReturnTaxes(
+        manager,
+        ctx.storeId,
+        purchase?.id ?? null,
+        input.lines.map((line) => variants.get(line.variantUuid)!),
+      );
+
+      const priced = input.lines.map((line, index) => {
         const variant = variants.get(line.variantUuid)!;
         const unitCost = line.unitCost ?? variant.costPrice;
+        const subtotal = this.context.round(unitCost * line.quantity);
+        const taxes = computeLineTaxes(subtotal, lineTaxes[index]);
+        const tax = sumTaxAmounts(taxes);
         return {
           line,
           variant,
           unitCost,
-          total: this.context.round(unitCost * line.quantity),
+          subtotal,
+          tax,
+          total: this.context.round(subtotal + tax),
         };
       });
-      const total = this.context.round(
-        priced.reduce((sum, item) => sum + item.total, 0),
+      const subtotal = this.context.round(
+        priced.reduce((sum, item) => sum + item.subtotal, 0),
       );
+      const taxTotal = this.context.round(
+        priced.reduce((sum, item) => sum + item.tax, 0),
+      );
+      const total = this.context.round(subtotal + taxTotal);
+
+      const vatCreditStatus = resolveReturnVatCreditStatus({
+        vatTotal: taxTotal,
+        storeTaxEnabled: ctx.taxEnabled,
+        storeRegime: ctx.storeRegime,
+        supplierRegime: supplier.fiscalRegime,
+        originalStatus: purchase?.vatCreditStatus ?? null,
+      });
 
       const doc = await manager.save(
         manager.create(PurchaseReturn, {
@@ -459,8 +551,9 @@ export class PurchaseBillingService {
           reason: input.reason.trim(),
           createdBy: userId,
           completedAt: new Date(),
-          subtotal: total,
-          taxTotal: 0,
+          subtotal,
+          taxTotal,
+          vatCreditStatus,
           total,
         }),
       );
@@ -472,8 +565,8 @@ export class PurchaseBillingService {
             productVariantId: item.variant.id,
             quantity: item.line.quantity,
             unitCost: item.unitCost,
-            taxAmount: 0,
-            subtotal: item.total,
+            taxAmount: item.tax,
+            subtotal: item.subtotal,
             total: item.total,
             reason: item.line.reason?.trim(),
           }),
@@ -508,12 +601,124 @@ export class PurchaseBillingService {
       return {
         status: 'ok',
         uuid: doc.uuid,
-        message: `${returnNumber}: se le devolvieron ${this.context.formatCordobas(total)} a ${supplier.name}.`,
+        message: `${returnNumber}: se le devolvieron ${this.context.formatCordobas(total)} a ${supplier.name}${taxTotal > 0 ? ` (incluye IVA ${this.context.formatCordobas(taxTotal)})` : ''}.`,
       };
     });
   }
 
   // ─── Piezas internas ──────────────────────────────────────────────────────
+
+  /**
+   * Impuestos de cada línea de una devolución, en el orden de `variantIds`.
+   *
+   * Si viene de una compra y la variante está en ella, se usan las tasas que
+   * esa línea congeló en `purchase_item_taxes` (aunque no tenga ninguna: era
+   * exenta); una variante que no está en esa compra se rechaza (400). Sin
+   * compra de origen, los impuestos activos de la variante.
+   */
+  private async resolveReturnTaxes(
+    manager: EntityManager,
+    storeId: number,
+    purchaseId: number | null,
+    returned: Array<{ id: number; name: string }>,
+  ): Promise<CatalogTax[][]> {
+    const variantIds = returned.map((variant) => variant.id);
+    const fromPurchase = new Map<number, CatalogTax[]>();
+    if (purchaseId !== null) {
+      const rows = await manager.query<
+        Array<{
+          product_variant_id: string;
+          tax_id: string | null;
+          tax_name: string | null;
+          tax_rate: string | null;
+          tax_classification: TaxClassification | null;
+        }>
+      >(
+        `SELECT pi.product_variant_id, pit.tax_id, pit.tax_name, pit.tax_rate,
+                pit.tax_classification
+           FROM purchase_items pi
+           LEFT JOIN purchase_item_taxes pit ON pit.purchase_item_id = pi.id
+          WHERE pi.purchase_id = $1 AND pi.product_variant_id = ANY($2::bigint[])
+          ORDER BY pit.id`,
+        [purchaseId, variantIds],
+      );
+      for (const row of rows) {
+        const key = Number(row.product_variant_id);
+        const list = fromPurchase.get(key) ?? [];
+        if (row.tax_id !== null) {
+          list.push({
+            taxId: Number(row.tax_id),
+            uuid: '',
+            name: row.tax_name!,
+            rate: Number(row.tax_rate),
+            classification: row.tax_classification!,
+          });
+        }
+        fromPurchase.set(key, list);
+      }
+    }
+
+    // Con compra de origen no se devuelve lo que no estaba en ella: el IVA y el
+    // estado de crédito se heredan de esa compra, y una variante ajena los
+    // dejaría incoherentes (p. ej. IVA acreditable contra una compra sin IVA).
+    if (purchaseId !== null) {
+      const foreign = returned.find((variant) => !fromPurchase.has(variant.id));
+      if (foreign) {
+        throw new BadRequestException(
+          `${foreign.name} no está en la factura de origen de la devolución.`,
+        );
+      }
+    }
+
+    const missing = variantIds.filter((id) => !fromPurchase.has(id));
+    const defaults = missing.length
+      ? await loadVariantTaxes(manager, storeId, missing)
+      : new Map<number, CatalogTax[]>();
+
+    return variantIds.map(
+      (id) => fromPurchase.get(id) ?? defaults.get(id) ?? [],
+    );
+  }
+
+  /**
+   * Impuestos de cada línea, en el mismo orden que `lines`.
+   *
+   * Con `taxUuids` se usan esos del catálogo; omitido, los activos de la
+   * variante (ninguno si el proveedor es de cuota fija: no traslada IVA);
+   * `[]`, sin impuesto. Dos consultas fijas, no una por línea.
+   */
+  private async resolveLineTaxes(
+    manager: EntityManager,
+    storeId: number,
+    supplierRegime: FiscalRegime | null,
+    lines: CreatePurchaseInvoiceInput['lines'],
+    variants: Map<string, { id: number }>,
+  ): Promise<CatalogTax[][]> {
+    const explicit = await loadCatalogTaxes(
+      manager,
+      storeId,
+      lines.flatMap((line) => line.taxUuids ?? []),
+    );
+
+    const needsDefaults =
+      supplierRegime !== FiscalRegime.CUOTA_FIJA &&
+      lines.some((line) => line.taxUuids === undefined);
+    const defaults = needsDefaults
+      ? await loadVariantTaxes(
+          manager,
+          storeId,
+          lines.map((line) => variants.get(line.variantUuid)!.id),
+        )
+      : new Map<number, CatalogTax[]>();
+
+    return lines.map((line) => {
+      if (line.taxUuids !== undefined) {
+        return line.taxUuids.map((uuid) => explicit.get(uuid)!);
+      }
+      if (supplierRegime === FiscalRegime.CUOTA_FIJA) return [];
+      return defaults.get(variants.get(line.variantUuid)!.id) ?? [];
+    });
+  }
 
   /**
    * Escribe el pago y, si fue en efectivo, lo saca de la gaveta.

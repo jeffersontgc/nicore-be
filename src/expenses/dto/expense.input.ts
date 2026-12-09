@@ -1,6 +1,8 @@
 import { Field, Float, InputType } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -9,9 +11,12 @@ import {
   IsString,
   IsUUID,
   Length,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
+
+import { MAX_VAT_ROUNDING_ADJUSTMENT } from '../../stores/fiscal/purchase-vat.rules';
 
 /**
  * Una línea del gasto.
@@ -45,17 +50,19 @@ export class ExpenseLineInput {
   unitAmount: number;
 
   /**
-   * El impuesto tal como viene en el papel.
+   * Impuestos del catálogo que lleva la línea (IVA sobre el monto sin IVA).
    *
-   * Se manda, no se calcula: quien emite el recibo redondea a su manera, y un
-   * gasto que no cuadra al centavo con su comprobante es una discusión cada mes
-   * con quien lleva la contabilidad.
+   * Omitido o `[]` = sin impuesto: no hay variante de la que heredar. Máximo
+   * 5, sin repetir. El monto lo calcula el servidor; para cuadrar con el papel
+   * del emisor está el ajuste de redondeo del gasto (`taxAdjustment`).
    */
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @Field(() => Float, { nullable: true })
-  taxAmount?: number;
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  @Field(() => [String], { nullable: true })
+  taxUuids?: string[];
 }
 
 /**
@@ -111,6 +118,43 @@ export class CreateExpenseInput {
   @Length(1, 255)
   @Field(() => String, { nullable: true })
   vendorReference?: string;
+
+  /**
+   * Fecha de emisión del papel (YYYY-MM-DD). No puede ser posterior a
+   * `expenseDate`. Omitida = la fecha del gasto.
+   */
+  @IsOptional()
+  @IsDateString()
+  @Field(() => String, { nullable: true })
+  vendorDocumentDate?: string;
+
+  /**
+   * RUC del emisor, tecleado (luz, agua o teléfono sin proveedor registrado).
+   * Se normaliza y valida. Si no se teclea, se copia de la ficha del proveedor.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  @Field(() => String, { nullable: true })
+  vendorTaxId?: string;
+
+  /** Nombre o razón social del emisor. Si no se teclea, se copia de la ficha del proveedor. */
+  @IsOptional()
+  @IsString()
+  @Length(1, 255)
+  @Field(() => String, { nullable: true })
+  vendorName?: string;
+
+  /**
+   * Ajuste de redondeo del IVA para cuadrar con el papel, entre -1,00 y 1,00.
+   * Se suma al impuesto gravado de mayor monto.
+   */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(-MAX_VAT_ROUNDING_ADJUSTMENT)
+  @Max(MAX_VAT_ROUNDING_ADJUSTMENT)
+  @Field(() => Float, { nullable: true })
+  taxAdjustment?: number;
 
   @IsOptional()
   @IsString()
@@ -183,6 +227,44 @@ export class UpdateExpenseInput {
   @Length(0, 255)
   @Field(() => String, { nullable: true })
   vendorReference?: string;
+
+  /**
+   * Fecha de emisión del papel (YYYY-MM-DD). No puede ser posterior a
+   * `expenseDate`. Omitida = sin cambio; vacía = vuelve a la fecha del gasto.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(0, 30)
+  @Field(() => String, { nullable: true })
+  vendorDocumentDate?: string;
+
+  /**
+   * RUC del emisor, tecleado (luz, agua o teléfono sin proveedor registrado).
+   * Se normaliza y valida. Omitido = sin cambio; vacío = lo borra.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(0, 100)
+  @Field(() => String, { nullable: true })
+  vendorTaxId?: string;
+
+  /** Nombre o razón social del emisor. Omitido = sin cambio; vacío = lo borra. */
+  @IsOptional()
+  @IsString()
+  @Length(0, 255)
+  @Field(() => String, { nullable: true })
+  vendorName?: string;
+
+  /**
+   * Ajuste de redondeo del IVA para cuadrar con el papel, entre -1,00 y 1,00.
+   * Se suma al impuesto gravado de mayor monto. Solo junto con `lines`.
+   */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(-MAX_VAT_ROUNDING_ADJUSTMENT)
+  @Max(MAX_VAT_ROUNDING_ADJUSTMENT)
+  @Field(() => Float, { nullable: true })
+  taxAdjustment?: number;
 
   @IsOptional()
   @IsString()

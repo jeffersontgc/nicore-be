@@ -1,5 +1,6 @@
-import { UseGuards } from '@nestjs/common';
+import { BadRequestException, UseGuards } from '@nestjs/common';
 import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { isUUID } from 'class-validator';
 
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { GqlAuthGuard } from '../../auth/guards/gql-auth.guard';
@@ -17,6 +18,7 @@ import {
   PurchasePaymentRow,
   PurchaseReceiptsView,
   PurchaseReturnsView,
+  VariantTaxDefault,
 } from '../models/purchase-views';
 import {
   FetchInvoicesViewArgs,
@@ -34,6 +36,8 @@ import {
 import { PurchaseBillingService } from '../services/purchase-billing.service';
 import { PurchaseOrdersService } from '../services/purchase-orders.service';
 import { PurchaseViewsService } from '../services/purchase-views.service';
+
+const MAX_VARIANTS_PER_TAX_DEFAULTS_QUERY = 200;
 
 /**
  * Las pantallas de compras.
@@ -91,6 +95,27 @@ export class PurchaseViewsResolver {
     @Args() args: FetchPurchaseViewArgs,
   ): Promise<PurchaseReturnsView> {
     return this.views.findReturns(scope, args);
+  }
+
+  /**
+   * Impuestos activos de cada variante, para precargar la línea de la factura
+   * (el usuario puede cambiarlos línea por línea).
+   */
+  @Query(() => [VariantTaxDefault], { name: 'variantTaxDefaults' })
+  variantTaxDefaults(
+    @Tenant() scope: TenantScope,
+    @Args('storeUuid', { type: () => String }) _storeUuid: string,
+    @Args('variantUuids', { type: () => [String] }) variantUuids: string[],
+  ): Promise<VariantTaxDefault[]> {
+    if (
+      variantUuids.length > MAX_VARIANTS_PER_TAX_DEFAULTS_QUERY ||
+      !variantUuids.every((uuid) => isUUID(uuid))
+    ) {
+      throw new BadRequestException(
+        `Se aceptan hasta ${MAX_VARIANTS_PER_TAX_DEFAULTS_QUERY} variantes, todas con uuid válido.`,
+      );
+    }
+    return this.views.findVariantTaxDefaults(scope, variantUuids);
   }
 
   /** Lo que hay que pagar, agrupado por proveedor. */

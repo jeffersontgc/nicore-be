@@ -20,6 +20,7 @@ import { SalesOrder } from './entities/sales-order.entity';
 import { SalesOrderItem } from './entities/sales-order-item.entity';
 import { SalesQuote } from './entities/sales-quote.entity';
 import { SalesQuoteItem } from './entities/sales-quote-item.entity';
+import { AccountingModule } from '../accounting/accounting.module';
 import { CashRegistersModule } from '../cash-registers/cash-registers.module';
 import { CustomersModule } from '../customers/customers.module';
 import { InventoryModule } from '../inventory/inventory.module';
@@ -33,6 +34,8 @@ import { SaleReturnsService } from './services/sale-returns.service';
 import { SaleReturnViewsService } from './services/sale-return-views.service';
 import { SaleReturnsResolver } from './resolvers/sale-returns.resolver';
 import { SalesService } from './services/sales.service';
+import { InvoiceIssuerService } from './services/invoice-issuer.service';
+import { SaleDocumentsService } from './services/sale-documents.service';
 
 /**
  * Módulo de ventas: cotizaciones, órdenes, ventas, renglones,
@@ -71,12 +74,17 @@ import { SalesService } from './services/sales.service';
     InventoryModule,
     CustomersModule,
     CashRegistersModule,
+    // Anular una venta contabilizada escribe su asiento contrario en la misma
+    // transacción. Accounting no importa ventas, así que no hay ciclo.
+    AccountingModule,
   ],
   providers: [
     PaymentMethodsWriteService,
     PaymentMethodsResolver,
     SalesService,
     CheckoutService,
+    InvoiceIssuerService,
+    SaleDocumentsService,
     SaleReturnsService,
     SaleReturnViewsService,
     SalesResolver,

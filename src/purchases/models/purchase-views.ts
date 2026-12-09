@@ -5,6 +5,7 @@ import {
   PurchaseReceiptStatus,
   PurchaseReturnStatus,
   PurchaseStatus,
+  VatCreditStatus,
 } from '../../utils/enums';
 
 /** Un pedido, tal como se lista. */
@@ -80,6 +81,10 @@ export class PurchaseInvoiceRow {
   @Field(() => String) supplierName: string;
   @Field(() => String) branchName: string;
   @Field(() => Date) purchaseDate: Date;
+  /** Fecha de emisión del papel; si no se guardó, la de registro. */
+  @Field(() => Date) supplierInvoiceDate: Date;
+  /** RUC del proveedor al registrar la compra. Nulo en datos viejos. */
+  @Field(() => String, { nullable: true }) supplierTaxId: string | null;
   @Field(() => Date, { nullable: true }) dueDate: Date | null;
   /**
    * Días de atraso. Negativo si todavía no vence.
@@ -92,6 +97,10 @@ export class PurchaseInvoiceRow {
   @Field(() => Int) lineCount: number;
   @Field(() => Float) subtotal: number;
   @Field(() => Float) taxTotal: number;
+  /** Ajuste de redondeo del IVA incluido en `taxTotal`. */
+  @Field(() => Float) taxAdjustment: number;
+  /** Si el IVA es crédito fiscal y, si no, por qué. */
+  @Field(() => VatCreditStatus) vatCreditStatus: VatCreditStatus;
   @Field(() => Float) total: number;
   @Field(() => Float) paidTotal: number;
   @Field(() => Float) pending: number;
@@ -124,6 +133,8 @@ export class PurchaseReturnRow {
   @Field(() => String, { nullable: true }) purchaseNumber: string | null;
   @Field(() => String, { nullable: true }) reason: string | null;
   @Field(() => Int) lineCount: number;
+  @Field(() => Float) subtotal: number;
+  @Field(() => Float) taxTotal: number;
   @Field(() => Float) total: number;
   @Field(() => Date) createdAt: Date;
 }
@@ -186,4 +197,12 @@ export class PayableRow {
   /** El vencimiento más próximo sin pagar. Es por dónde empieza la semana. */
   @Field(() => Date, { nullable: true }) nextDueDate: Date | null;
   @Field(() => Int, { nullable: true }) worstDaysOverdue: number | null;
+}
+
+/** Impuestos activos que lleva una variante, para precargar la factura. */
+@ObjectType()
+export class VariantTaxDefault {
+  @Field(() => String) variantUuid: string;
+  /** Vacío si la variante no tiene impuestos. */
+  @Field(() => [String]) taxUuids: string[];
 }

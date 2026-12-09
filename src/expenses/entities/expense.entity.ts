@@ -18,7 +18,7 @@ import { StoreBranch } from '../../stores/entities/store-branch.entity';
 import { Store } from '../../stores/entities/store.entity';
 import { Supplier } from '../../suppliers/entities/supplier.entity';
 import { User } from '../../users/entities/user.entity';
-import { ExpenseStatus } from '../../utils/enums';
+import { ExpenseStatus, VatCreditStatus } from '../../utils/enums';
 import { ExpenseItem } from './expense-item.entity';
 import { ExpensePayment } from './expense-payment.entity';
 
@@ -127,6 +127,47 @@ export class Expense {
   @Column({ name: 'expense_date', type: 'date' })
   @Field(() => String)
   expenseDate: string;
+
+  /** Fecha de emisión del papel del emisor. Nulo = la del gasto. */
+  @Column({ name: 'vendor_document_date', type: 'date', nullable: true })
+  @Field(() => String, { nullable: true })
+  vendorDocumentDate?: string;
+
+  /** RUC del emisor del documento (snapshot o tecleado). */
+  @Column({
+    name: 'vendor_tax_id',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  @Field(() => String, { nullable: true })
+  vendorTaxId?: string;
+
+  /** Nombre o razón social del emisor del documento (snapshot o tecleado). */
+  @Column({ name: 'vendor_name', type: 'varchar', length: 255, nullable: true })
+  @Field(() => String, { nullable: true })
+  vendorName?: string;
+
+  /** Ajuste de redondeo del IVA para cuadrar con el papel (±1,00). */
+  @Column({
+    name: 'tax_adjustment',
+    type: 'numeric',
+    precision: 18,
+    scale: 2,
+    default: 0,
+  })
+  @Field(() => Float)
+  taxAdjustment: number;
+
+  /** Si el IVA es crédito fiscal y, si no, por qué. */
+  @Column({
+    name: 'vat_credit_status',
+    type: 'enum',
+    enum: VatCreditStatus,
+    enumName: 'vat_credit_status',
+  })
+  @Field(() => VatCreditStatus)
+  vatCreditStatus: VatCreditStatus;
 
   /** Fecha de vencimiento del gasto. */
   @Column({ name: 'due_date', type: 'date', nullable: true })

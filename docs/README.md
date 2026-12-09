@@ -22,6 +22,7 @@
 | [sale-returns.md](./sale-returns.md) | Devoluciones: qué las separa de una anulación, a dónde va la plata y el tope de lo ya devuelto |
 | [store-credit.md](./store-credit.md) | **Diseño acordado, sin implementar.** Fiado: cuenta por tienda, movimiento por sucursal, límites y abonos |
 | [accounting.md](./accounting.md) | Partida doble: motor de asientos, plan de cuentas, informes, cierre y conciliación |
+| [dgi-nicaragua.md](./dgi-nicaragua.md) | **Investigación, sin implementar.** Qué exige la DGI (regímenes, IVA, IR, retenciones, anexos VET, facturación, libros), qué le falta a Nicore y en qué orden construirlo. Plantillas oficiales en `dgi-plantillas/` |
 | [commissions.md](./commissions.md) | Comisiones ganadas al cobrar: motor de devengo, cómo interactúan las reglas, aprobar y liquidar |
 | [staff.md](./staff.md) | Personal: expediente, contratos, sueldos, horario, asistencia y permisos |
 | [modules.md](./modules.md) | Qué contiene y qué expone cada uno de los 22 módulos de dominio |

@@ -22,6 +22,7 @@ import {
 } from '../dto/catalog-maintenance.input';
 import { PriceList } from '../entities/price-list.entity';
 import { Tax } from '../entities/tax.entity';
+import { assertClassificationMatchesRate } from '../tax-classification.rules';
 
 interface Cambio {
   fieldName: string;
@@ -66,6 +67,13 @@ export class CatalogMaintenanceService {
     });
     if (!tax) throw new NotFoundException('Ese impuesto no existe.');
 
+    // Coherencia tipo/tasa sobre el estado resultante: lo enviado manda y lo
+    // que falta se toma de lo guardado.
+    assertClassificationMatchesRate(
+      input.classification ?? tax.classification,
+      input.rate ?? Number(tax.rate),
+    );
+
     const cambios: Cambio[] = [];
 
     if (input.name !== undefined && input.name.trim() !== tax.name) {
@@ -105,6 +113,18 @@ export class CatalogMaintenanceService {
         });
         tax.rate = input.rate;
       }
+    }
+
+    if (
+      input.classification !== undefined &&
+      input.classification !== tax.classification
+    ) {
+      cambios.push({
+        fieldName: 'classification',
+        oldValue: tax.classification,
+        newValue: input.classification,
+      });
+      tax.classification = input.classification;
     }
 
     if (

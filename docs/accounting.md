@@ -20,20 +20,35 @@ opciones se descartaron por lo que dejan fuera:
 ## El motor de asientos
 
 `PostingService` barre lo que la tienda **ya registró** y le crea su asiento.
-Diez orígenes:
+Once orígenes:
 
 | Origen | Asiento |
 |---|---|
 | `SALE` | D caja/bancos y cuentas por cobrar · C ventas e IVA por pagar · D costo de venta / C inventario |
 | `SALE_RETURN` | D devoluciones e IVA por pagar · C caja/bancos o cuentas por cobrar · D inventario / C costo |
-| `PURCHASE` | D inventario e IVA acreditable · C cuentas por pagar |
+| `PURCHASE` | D inventario e IVA acreditable (o **IVA no acreditable a costo de ventas**) · C cuentas por pagar |
+| `PURCHASE_RETURN` | D cuentas por pagar (total con IVA) · C inventario e IVA acreditable (o costo de ventas si no era acreditable). Solo las devoluciones con `vat_credit_status` |
 | `PURCHASE_PAYMENT` | D cuentas por pagar · C caja/bancos |
-| `EXPENSE` | D gasto (por línea, con la cuenta de su categoría) e IVA acreditable · C gastos por pagar |
+| `EXPENSE` | D gasto (por línea, con la cuenta de su categoría) y **una sola línea** de IVA acreditable por gasto · C gastos por pagar. Si el IVA no es acreditable, se suma a la cuenta de cada línea |
 | `EXPENSE_PAYMENT` | D gastos por pagar · C caja/bancos |
 | `CREDIT_PAYMENT` | D caja/bancos · C cuentas por cobrar |
 | `CASH_MOVEMENT` | D/C caja contra **partidas por clasificar** |
 | `CASH_SESSION` | El faltante a gasto, el sobrante a ingreso |
 | `INVENTORY_ADJUSTMENT` | La merma a gasto, el sobrante al activo |
+
+### IVA no acreditable
+
+El IVA de una compra o gasto es crédito fiscal solo si el documento quedó
+`CREDITABLE` (`vat_credit_status`, ver [taxes.md](./taxes.md)). Si no, es un
+costo: en **compras** va a `COST_OF_GOODS` («IVA no acreditable») y no a
+`INVENTORY`, porque el costo del kardex sale de la recepción (sin IVA) y
+capitalizarlo dejaría un residuo entre el mayor y el kardex; en **gastos** se suma
+a la cuenta de cada línea. Es una decisión a confirmar con el contador (NIIF
+PYMES). No se reescribe ningún asiento ya hecho.
+
+**Devolución a proveedor (`PURCHASE_RETURN`):** nace con `vat_credit_status`; las
+anteriores quedan en `NULL` y el motor no las asienta, para que barrer meses
+viejos no invente asientos en períodos cerrados. Diario `COM`.
 
 ### Tres invariantes
 
@@ -155,7 +170,15 @@ acordarse de un caso especial.
 
 La reversión se asienta **con la fecha de hoy** y no con la del original: si el
 período del original ya se declaró, meter el contrario ahí cambiaría un mes
-cerrado.
+cerrado. "Hoy" es la fecha en la zona de la tienda (`stores.timezone`).
+
+**Anular una venta contabilizada** (`cancelSale`) escribe el contrario de su
+asiento `SALE` en la misma transacción: diario `VEN`, `source_type =
+'SALE_CANCEL'`, `source_id` = id de la venta, enlazado por `reversed_entry_id`.
+Si el período de hoy no está abierto, la anulación falla entera. Una venta sin
+asiento no genera nada, y el contrario de una anulación no se revierte a mano. Una venta con
+devoluciones (`PARTIALLY_REFUNDED`/`REFUNDED`) no se anula: se registra otra
+devolución.
 
 ## Los informes
 

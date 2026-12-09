@@ -10,6 +10,15 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { CashSessionsService } from '../../cash-registers/services/cash-sessions.service';
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { loadCatalogTaxes } from '../../stores/fiscal/purchase-vat.queries';
+import {
+  allocateVatAdjustment,
+  CatalogTax,
+  computeLineTaxes,
+  LineTaxRow,
+  resolveVatCreditStatus,
+  sumTaxAmounts,
+} from '../../stores/fiscal/purchase-vat.rules';
 import { DocumentSequencesService } from '../../stores/services/document-sequences.service';
 import {
   CashMovementType,
@@ -26,6 +35,13 @@ import {
   PayExpenseInput,
   UpdateExpenseInput,
 } from '../dto/expense.input';
+import {
+  ADJUSTMENT_NEEDS_LINES_MESSAGE,
+  loadStoreVatContext,
+  loadSupplierVatInfo,
+  resolveVendorDocumentDate,
+  resolveVendorSnapshot,
+} from './expense-vat.helpers';
 
 /** Un gasto ya cargado, con lo justo para decidir sobre él. */
 interface LoadedExpense {
@@ -48,6 +64,16 @@ interface ComputedLine {
   taxAmount: number;
   subtotal: number;
   total: number;
+  /** Una fila por impuesto del catálogo, con el ajuste ya repartido. */
+  taxes: LineTaxRow[];
+}
+
+/** Lo fiscal de un gasto antes de editarlo. */
+interface FiscalState {
+  expenseId: number;
+  supplierId: number | null;
+  vendorTaxId: string | null;
+  vendorName: string | null;
 }
 
 /** `Servicios básicos` → `SERVICIOS-BASICOS`. */
@@ -115,10 +141,41 @@ export class ExpensesWriteService {
         ? await this.employeeId(manager, storeId, input.employeeUuid)
         : null;
 
-      const lines = await this.computeLines(manager, storeId, input.lines);
+      const taxAdjustment = money(input.taxAdjustment ?? 0);
+      const lines = await this.computeLines(
+        manager,
+        storeId,
+        input.lines,
+        taxAdjustment,
+      );
       const subtotal = money(lines.reduce((sum, l) => sum + l.subtotal, 0));
       const taxTotal = money(lines.reduce((sum, l) => sum + l.taxAmount, 0));
       const total = money(subtotal + taxTotal);
+
+      const supplier = supplierId
+        ? await loadSupplierVatInfo(manager, supplierId)
+        : null;
+      const vendor = resolveVendorSnapshot({
+        typedTaxId: input.vendorTaxId,
+        typedName: input.vendorName,
+        storedTaxId: null,
+        storedName: null,
+        hasSupplierChanged: false,
+        supplier,
+      });
+      const vendorDocumentDate = resolveVendorDocumentDate(
+        input.vendorDocumentDate ?? null,
+        input.expenseDate,
+      );
+      const storeVat = await loadStoreVatContext(manager, storeId);
+      const vatCreditStatus = resolveVatCreditStatus({
+        vatTotal: taxTotal,
+        storeTaxEnabled: storeVat.taxEnabled,
+        storeRegime: storeVat.regime,
+        supplierRegime: supplier?.regime ?? null,
+        supplierTaxId: vendor.taxId,
+        documentNumber: input.vendorReference?.trim() || null,
+      });
 
       if (total <= 0) {
         throw new BadRequestException(
@@ -145,11 +202,14 @@ export class ExpensesWriteService {
            (uuid, store_id, store_branch_id, supplier_id, employee_id,
             created_by, expense_number, status, expense_date, due_date,
             currency_code, exchange_rate, subtotal, tax_total, total,
-            paid_total, outstanding_amount, vendor_reference, description)
+            paid_total, outstanding_amount, vendor_reference, description,
+            vendor_document_date, vendor_tax_id, vendor_name, tax_adjustment,
+            vat_credit_status)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::expense_status,
                  $9::date, $10::date, $11, 1,
                  $12::numeric, $13::numeric, $14::numeric, 0, $14::numeric,
-                 $15, $16)
+                 $15, $16, $17::date, $18, $19, $20::numeric,
+                 $21::vat_credit_status)
          RETURNING id, uuid::text AS uuid`,
         [
           uuidv4(),
@@ -168,6 +228,11 @@ export class ExpensesWriteService {
           total,
           input.vendorReference?.trim() || null,
           input.description?.trim() || null,
+          vendorDocumentDate,
+          vendor.taxId,
+          vendor.name,
+          taxAdjustment,
+          vatCreditStatus,
         ],
       );
 
@@ -227,6 +292,11 @@ export class ExpensesWriteService {
         );
       }
 
+      if (input.taxAdjustment !== undefined && !input.lines) {
+        throw new BadRequestException(ADJUSTMENT_NEEDS_LINES_MESSAGE);
+      }
+      const before = await this.fiscalState(manager, expense.id);
+
       const patch: Record<string, unknown> = {};
       if (input.branchUuid !== undefined) {
         patch.store_branch_id = input.branchUuid
@@ -282,13 +352,26 @@ export class ExpensesWriteService {
             'El gasto necesita al menos una línea.',
           );
         }
-        const lines = await this.computeLines(manager, storeId, input.lines);
+        const taxAdjustment = money(input.taxAdjustment ?? 0);
+        const lines = await this.computeLines(
+          manager,
+          storeId,
+          input.lines,
+          taxAdjustment,
+        );
+        // Las filas de impuesto se borran en cascada con la línea.
         await manager.query(`DELETE FROM expense_items WHERE expense_id = $1`, [
           expense.id,
         ]);
         await this.writeLines(manager, expense.id, lines);
         await this.refreshTotals(manager, expense.id);
+        await manager.query(
+          `UPDATE expenses SET tax_adjustment = $2::numeric WHERE id = $1`,
+          [expense.id, taxAdjustment],
+        );
       }
+
+      await this.refreshVendorAndVatStatus(manager, storeId, before, input);
 
       return {
         status: 'ok',
@@ -671,14 +754,28 @@ export class ExpensesWriteService {
     return Number(row.outstanding);
   }
 
-  /** Calcula cada línea. El importe lo suma el servidor, no llega de fuera. */
+  /**
+   * Calcula cada línea. El importe y el IVA los suma el servidor, no llegan de
+   * fuera: el IVA sale de los impuestos del catálogo sobre el monto sin IVA, y
+   * el ajuste de redondeo se reparte entre las filas gravadas.
+   */
   private async computeLines(
     manager: EntityManager,
     storeId: number,
     lines: ExpenseLineInput[],
+    taxAdjustment: number,
   ): Promise<ComputedLine[]> {
-    const computed: ComputedLine[] = [];
+    const catalogTaxes = await loadCatalogTaxes(
+      manager,
+      storeId,
+      lines.flatMap((line) => line.taxUuids ?? []),
+    );
 
+    const base: Array<
+      Omit<ComputedLine, 'taxAmount' | 'total'> & {
+        taxes: LineTaxRow[];
+      }
+    > = [];
     for (const line of lines) {
       const categoryId = await this.categoryId(
         manager,
@@ -688,20 +785,31 @@ export class ExpensesWriteService {
       const quantity = line.quantity ?? 1;
       const unitAmount = line.unitAmount;
       const subtotal = money(quantity * unitAmount);
-      const taxAmount = money(line.taxAmount ?? 0);
+      const taxes: CatalogTax[] = (line.taxUuids ?? []).map((uuid) =>
+        catalogTaxes.get(uuid)!,
+      );
 
-      computed.push({
+      base.push({
         categoryId,
         description: line.description?.trim() || null,
         quantity,
         unitAmount,
-        taxAmount,
         subtotal,
-        total: money(subtotal + taxAmount),
+        taxes: computeLineTaxes(subtotal, taxes),
       });
     }
 
-    return computed;
+    const adjusted = allocateVatAdjustment(base, taxAdjustment);
+    return base.map((line, index) => {
+      const taxes = adjusted[index].taxes;
+      const taxAmount = sumTaxAmounts(taxes);
+      return {
+        ...line,
+        taxes,
+        taxAmount,
+        total: money(line.subtotal + taxAmount),
+      };
+    });
   }
 
   private async writeLines(
@@ -710,12 +818,13 @@ export class ExpensesWriteService {
     lines: ComputedLine[],
   ): Promise<void> {
     for (const line of lines) {
-      await manager.query(
+      const [item] = await manager.query<Array<{ id: string }>>(
         `INSERT INTO expense_items
            (expense_id, expense_category_id, description, quantity,
             unit_amount, tax_amount, subtotal, total)
          VALUES ($1, $2, $3, $4::numeric, $5::numeric, $6::numeric,
-                 $7::numeric, $8::numeric)`,
+                 $7::numeric, $8::numeric)
+         RETURNING id`,
         [
           expenseId,
           line.categoryId,
@@ -727,7 +836,128 @@ export class ExpensesWriteService {
           line.total,
         ],
       );
+
+      // Una fila por impuesto aunque el monto sea 0 (exento): es el snapshot del
+      // nombre, la tasa y el tipo con que se registró la línea.
+      for (const tax of line.taxes) {
+        await manager.query(
+          `INSERT INTO expense_item_taxes
+             (expense_item_id, tax_id, tax_name, tax_rate, tax_classification,
+              tax_amount)
+           VALUES ($1, $2, $3, $4::numeric, $5::tax_classification, $6::numeric)`,
+          [
+            Number(item.id),
+            tax.taxId,
+            tax.name,
+            tax.rate,
+            tax.classification,
+            tax.amount,
+          ],
+        );
+      }
     }
+  }
+
+  /** Lo fiscal del gasto antes de editarlo, para resolver qué cambia. */
+  private async fiscalState(
+    manager: EntityManager,
+    expenseId: number,
+  ): Promise<FiscalState> {
+    const [row] = await manager.query<
+      Array<{
+        id: string;
+        supplier_id: string | null;
+        vendor_tax_id: string | null;
+        vendor_name: string | null;
+      }>
+    >(
+      `SELECT id, supplier_id, vendor_tax_id, vendor_name
+         FROM expenses WHERE id = $1`,
+      [expenseId],
+    );
+    return {
+      expenseId,
+      supplierId: row.supplier_id === null ? null : Number(row.supplier_id),
+      vendorTaxId: row.vendor_tax_id,
+      vendorName: row.vendor_name,
+    };
+  }
+
+  /**
+   * Tras editar: recalcula el snapshot del emisor, valida la fecha del papel y
+   * congela de nuevo `vat_credit_status` con el IVA, el proveedor y el número
+   * de documento resultantes. Va al final porque depende de `tax_total`, que
+   * escribe `refreshTotals`.
+   */
+  private async refreshVendorAndVatStatus(
+    manager: EntityManager,
+    storeId: number,
+    before: FiscalState,
+    input: UpdateExpenseInput,
+  ): Promise<void> {
+    const [current] = await manager.query<
+      Array<{
+        supplier_id: string | null;
+        expense_date: string;
+        vendor_document_date: string | null;
+        vendor_reference: string | null;
+        tax_total: string;
+      }>
+    >(
+      `SELECT supplier_id, expense_date::text AS expense_date,
+              vendor_document_date::text AS vendor_document_date,
+              vendor_reference, tax_total
+         FROM expenses WHERE id = $1`,
+      [before.expenseId],
+    );
+
+    const supplierId =
+      current.supplier_id === null ? null : Number(current.supplier_id);
+    const supplier = supplierId
+      ? await loadSupplierVatInfo(manager, supplierId)
+      : null;
+
+    const vendor = resolveVendorSnapshot({
+      typedTaxId: input.vendorTaxId,
+      typedName: input.vendorName,
+      storedTaxId: before.vendorTaxId,
+      storedName: before.vendorName,
+      hasSupplierChanged: supplierId !== before.supplierId,
+      supplier,
+    });
+
+    const rawDocumentDate =
+      input.vendorDocumentDate !== undefined
+        ? input.vendorDocumentDate
+        : current.vendor_document_date;
+    const vendorDocumentDate = resolveVendorDocumentDate(
+      rawDocumentDate,
+      current.expense_date,
+    );
+
+    const storeVat = await loadStoreVatContext(manager, storeId);
+    const vatCreditStatus = resolveVatCreditStatus({
+      vatTotal: Number(current.tax_total),
+      storeTaxEnabled: storeVat.taxEnabled,
+      storeRegime: storeVat.regime,
+      supplierRegime: supplier?.regime ?? null,
+      supplierTaxId: vendor.taxId,
+      documentNumber: current.vendor_reference,
+    });
+
+    await manager.query(
+      `UPDATE expenses
+          SET vendor_document_date = $2::date, vendor_tax_id = $3,
+              vendor_name = $4, vat_credit_status = $5::vat_credit_status
+        WHERE id = $1`,
+      [
+        before.expenseId,
+        vendorDocumentDate,
+        vendor.taxId,
+        vendor.name,
+        vatCreditStatus,
+      ],
+    );
   }
 
   private async owned(

@@ -9,6 +9,7 @@ import { DataSource, EntityManager, In } from 'typeorm';
 import { TenantScope } from '../../common/tenant/tenant-scope';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
 import { Supplier } from '../../suppliers/entities/supplier.entity';
+import { FiscalRegime } from '../../utils/enums';
 
 /** Lo que hace falta de la tienda para escribir una compra. */
 export interface PurchaseContext {
@@ -16,6 +17,15 @@ export interface PurchaseContext {
   branchId: number;
   currencyCode: string;
   taxEnabled: boolean;
+  /** Régimen de la tienda. Nulo = sin declarar. */
+  storeRegime: FiscalRegime | null;
+  /**
+   * Hoy (`YYYY-MM-DD`) en la zona de la sucursal, o de la tienda si la
+   * sucursal no tiene. No sale de `new Date()`: eso es UTC, y en Managua
+   * (UTC-6) una compra registrada después de las 6 de la tarde quedaría con
+   * fecha de mañana — y la del 31 a la noche, en el mes siguiente.
+   */
+  today: string;
 }
 
 /** Un proveedor ya resuelto. */
@@ -23,6 +33,10 @@ export interface ResolvedSupplier {
   id: number;
   uuid: string;
   name: string;
+  /** Nombre o razón social para el snapshot, sin el texto de relleno. */
+  legalName: string | null;
+  taxId: string | null;
+  fiscalRegime: FiscalRegime | null;
   paymentTermsDays: number;
   creditLimit: number;
 }
@@ -55,18 +69,24 @@ export class PurchaseContextService {
       Array<{
         currency_code: string;
         tax_enabled: boolean;
+        fiscal_regime: FiscalRegime | null;
         branch_id: string | null;
+        today: string;
       }>
     >(
       `
       SELECT s.currency_code,
              coalesce(st.tax_enabled, false) AS tax_enabled,
-             b.id                            AS branch_id
+             s.fiscal_regime,
+             b.id                            AS branch_id,
+             (now() AT TIME ZONE coalesce(NULLIF(bs.timezone, ''), s.timezone))
+               ::date::text                  AS today
         FROM stores s
         LEFT JOIN store_settings st ON st.store_id = s.id
         LEFT JOIN store_branches b  ON b.store_id = s.id
                                    AND b.uuid = $2
                                    AND b.deleted_at IS NULL
+        LEFT JOIN branch_settings bs ON bs.store_branch_id = b.id
        WHERE s.id = $1
       `,
       [storeId, branchUuid],
@@ -82,6 +102,8 @@ export class PurchaseContextService {
       branchId: Number(row.branch_id),
       currencyCode: row.currency_code,
       taxEnabled: row.tax_enabled,
+      storeRegime: row.fiscal_regime,
+      today: row.today,
     };
   }
 
@@ -96,16 +118,21 @@ export class PurchaseContextService {
     if (!supplier)
       throw new NotFoundException(`Proveedor ${uuid} no encontrado`);
 
+    const legalName =
+      supplier.businessName?.trim() ||
+      [supplier.firstname, supplier.lastname]
+        .filter(Boolean)
+        .join(' ')
+        .trim() ||
+      null;
+
     return {
       id: supplier.id,
       uuid: supplier.uuid,
-      name:
-        supplier.businessName?.trim() ||
-        [supplier.firstname, supplier.lastname]
-          .filter(Boolean)
-          .join(' ')
-          .trim() ||
-        'el proveedor',
+      name: legalName ?? 'el proveedor',
+      legalName,
+      taxId: supplier.taxId ?? null,
+      fiscalRegime: supplier.fiscalRegime ?? null,
       paymentTermsDays: Number(supplier.paymentTermsDays ?? 0),
       creditLimit: Number(supplier.creditLimit ?? 0),
     };
@@ -139,7 +166,10 @@ export class PurchaseContextService {
       rows.map((row) => [
         row.uuid,
         {
-          id: row.id,
+          // `bigint` llega como string desde pg aunque la entidad diga
+          // number; sin esto, los mapas por id (impuestos de la variante)
+          // no encuentran nada y la línea queda sin IVA.
+          id: Number(row.id),
           uuid: row.uuid,
           sku: row.sku,
           name: row.name

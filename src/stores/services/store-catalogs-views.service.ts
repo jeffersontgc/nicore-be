@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
-import { PaymentMethodType } from '../../utils/enums';
+import { PaymentMethodType, TaxClassification } from '../../utils/enums';
 import {
   CatalogPaymentMethodRow,
   CatalogPriceListRow,
@@ -70,7 +70,8 @@ export class StoreCatalogsViewsService {
     const rows = await this.dataSource.query<Row[]>(
       `
       SELECT t.uuid::text AS uuid, t.name, t.code,
-             t.rate::text AS rate, t.is_inclusive, t.is_active,
+             t.rate::text AS rate, t.classification::text AS classification,
+             t.is_inclusive, t.is_active,
              (cfg.default_tax_id = t.id) AS is_default,
              (SELECT count(*) FROM product_variant_taxes pvt
                WHERE pvt.tax_id = t.id)::text AS variant_count,
@@ -91,6 +92,7 @@ export class StoreCatalogsViewsService {
       name: str(row.name),
       code: str(row.code),
       rate: Number(str(row.rate) || 0),
+      classification: str(row.classification) as TaxClassification,
       isInclusive: flag(row.is_inclusive),
       isActive: flag(row.is_active),
       isDefault: flag(row.is_default),

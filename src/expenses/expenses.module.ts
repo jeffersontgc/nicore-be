@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { CashRegistersModule } from '../cash-registers/cash-registers.module';
 import { StoresModule } from '../stores/stores.module';
 import { ExpenseCategory } from './entities/expense-category.entity';
+import { ExpenseItemTax } from './entities/expense-item-tax.entity';
 import { ExpenseItem } from './entities/expense-item.entity';
 import { ExpensePayment } from './entities/expense-payment.entity';
 import { Expense } from './entities/expense.entity';
@@ -32,6 +33,7 @@ import { ExpenseViewsService } from './services/expense-views.service';
       ExpenseCategory,
       Expense,
       ExpenseItem,
+      ExpenseItemTax,
       ExpensePayment,
     ]),
   ],

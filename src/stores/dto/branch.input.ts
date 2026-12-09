@@ -17,6 +17,7 @@ import {
  * guiones. Se guarda en mayúsculas.
  */
 const CODE_PATTERN = /^[A-Za-z0-9-]+$/;
+const ISO_DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 
 @InputType()
 export class CreateBranchInput {
@@ -103,6 +104,34 @@ export class UpdateBranchInput {
   @MaxLength(30)
   @Field(() => String, { nullable: true })
   phone?: string;
+
+  @ApiPropertyOptional({
+    description: 'Serie de facturación. Vacío la quita (solo si no emitió).',
+    example: 'A',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  @Field(() => String, { nullable: true })
+  invoiceSeries?: string;
+
+  @ApiPropertyOptional({ description: 'Número de autorización DGI' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  @Field(() => String, { nullable: true })
+  dgiAuthorizationNumber?: string;
+
+  @ApiPropertyOptional({
+    description: 'Fecha de autorización YYYY-MM-DD; null la quita',
+    nullable: true,
+  })
+  @IsOptional()
+  @Matches(ISO_DATE_PATTERN, {
+    message: 'La fecha de autorización va como YYYY-MM-DD',
+  })
+  @Field(() => String, { nullable: true })
+  dgiAuthorizationDate?: string | null;
 }
 
 @InputType()

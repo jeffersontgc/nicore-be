@@ -1,6 +1,7 @@
 import { Field, Float, InputType } from '@nestjs/graphql';
 import {
   IsBoolean,
+  IsEnum,
   IsNumber,
   IsOptional,
   IsString,
@@ -9,6 +10,8 @@ import {
   Max,
   Min,
 } from 'class-validator';
+
+import { TaxClassification } from '../../utils/enums';
 
 /**
  * Las tres listas que un producto necesita para existir bien: categoría, unidad
@@ -156,6 +159,15 @@ export class CreateTaxInput {
   @IsBoolean()
   @Field(() => Boolean, { nullable: true })
   isInclusive?: boolean;
+
+  /**
+   * Tipo del impuesto: `GRAVADO` (tasa > 0), `EXENTO`, `EXONERADO` o
+   * `EXPORTACION` (tasa 0). Omitido = `GRAVADO`.
+   */
+  @IsOptional()
+  @IsEnum(TaxClassification)
+  @Field(() => TaxClassification, { nullable: true })
+  classification?: TaxClassification;
 }
 
 @InputType()

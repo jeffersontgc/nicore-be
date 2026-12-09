@@ -12,7 +12,7 @@ import {
   Min,
 } from 'class-validator';
 
-import { SupplierStatus, SupplierType } from '../../utils/enums';
+import { FiscalRegime, SupplierStatus, SupplierType } from '../../utils/enums';
 
 /**
  * Alta de un proveedor.
@@ -62,6 +62,12 @@ export class CreateSupplierInput {
   @Length(1, 100)
   @Field(() => String, { nullable: true })
   taxId?: string;
+
+  /** Régimen del proveedor ante la DGI. Omitido = sin declarar. */
+  @IsOptional()
+  @IsEnum(FiscalRegime)
+  @Field(() => FiscalRegime, { nullable: true })
+  fiscalRegime?: FiscalRegime;
 
   @IsOptional()
   @IsEmail()
@@ -134,6 +140,12 @@ export class UpdateSupplierInput {
   @Length(0, 100)
   @Field(() => String, { nullable: true })
   taxId?: string;
+
+  /** Régimen del proveedor ante la DGI. Omitido = sin cambio (no se puede volver a nulo). */
+  @IsOptional()
+  @IsEnum(FiscalRegime)
+  @Field(() => FiscalRegime, { nullable: true })
+  fiscalRegime?: FiscalRegime;
 
   @IsOptional()
   @IsString()
