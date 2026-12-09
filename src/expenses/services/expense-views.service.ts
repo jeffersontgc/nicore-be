@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
-import { ExpenseStatus } from '../../utils/enums';
+import { ExpenseStatus, VatCreditStatus } from '../../utils/enums';
 import {
   ExpenseDateField,
   ExpenseGrouping,
@@ -147,7 +147,14 @@ export class ExpenseViewsService {
       `
       SELECT c.uuid::text AS category_uuid, c.name AS category_name,
              i.description, i.quantity, i.unit_amount, i.tax_amount,
-             i.subtotal, i.total
+             i.subtotal, i.total,
+             coalesce(
+               (SELECT array_agg(t.uuid::text ORDER BY it.id)
+                  FROM expense_item_taxes it
+                  JOIN taxes t ON t.id = it.tax_id
+                 WHERE it.expense_item_id = i.id),
+               '{}'
+             ) AS tax_uuids
         FROM expense_items i
         JOIN expenses e            ON e.id = i.expense_id
         JOIN expense_categories c  ON c.id = i.expense_category_id
@@ -179,13 +186,14 @@ export class ExpenseViewsService {
 
     return {
       expense,
-      lines: lines.map((line): ExpenseLineRow => ({
+      lines: lines.map((line: Row): ExpenseLineRow => ({
         categoryUuid: line.category_uuid as string,
         categoryName: line.category_name as string,
         description: line.description,
         quantity: num(line.quantity),
         unitAmount: num(line.unit_amount),
         taxAmount: num(line.tax_amount),
+        taxUuids: (line.tax_uuids as unknown as string[]) ?? [],
         subtotal: num(line.subtotal),
         total: num(line.total),
       })),
@@ -532,6 +540,9 @@ export class ExpenseViewsService {
              NULLIF(btrim(concat_ws(' ', emp.firstname, emp.lastname)), '')
                AS employee_name,
              e.vendor_reference, e.description,
+             coalesce(e.vendor_document_date, e.expense_date) AS vendor_document_date,
+             e.vendor_tax_id, e.vendor_name, e.tax_adjustment,
+             e.vat_credit_status::text AS vat_credit_status,
              items.categories, items.line_count,
              e.subtotal, e.tax_total, e.total, e.paid_total,
              e.outstanding_amount AS outstanding,
@@ -557,11 +568,16 @@ export class ExpenseViewsService {
     supplierName: row.supplier_name,
     employeeName: row.employee_name,
     vendorReference: row.vendor_reference,
+    vendorDocumentDate: new Date(row.vendor_document_date as string),
+    vendorTaxId: row.vendor_tax_id,
+    vendorName: row.vendor_name,
     description: row.description,
     categories: row.categories,
     lineCount: num(row.line_count),
     subtotal: num(row.subtotal),
     taxTotal: num(row.tax_total),
+    taxAdjustment: num(row.tax_adjustment),
+    vatCreditStatus: row.vat_credit_status as VatCreditStatus,
     total: num(row.total),
     paidTotal: num(row.paid_total),
     outstanding: num(row.outstanding),

@@ -77,6 +77,38 @@ export enum TaxpayerSize {
   RESTO = 'RESTO',
 }
 
+/**
+ * Tipo de un impuesto del catálogo. `GRAVADO` lleva tasa > 0; el resto va con
+ * tasa 0 pero se reporta aparte (exento, exonerado, exportación a 0 %).
+ */
+export enum TaxClassification {
+  GRAVADO = 'GRAVADO',
+  EXENTO = 'EXENTO',
+  EXONERADO = 'EXONERADO',
+  EXPORTACION = 'EXPORTACION',
+}
+
+/**
+ * Si el IVA de una compra o gasto es crédito fiscal, y si no, por qué.
+ * Se congela al escribir el documento. Precedencia (de arriba abajo):
+ * NO_VAT, STORE_NOT_CREDITING, SUPPLIER_CUOTA_FIJA, NO_VALID_SUPPLIER_RUC,
+ * MISSING_DOCUMENT_NUMBER, CREDITABLE.
+ */
+export enum VatCreditStatus {
+  CREDITABLE = 'CREDITABLE',
+  NO_VAT = 'NO_VAT',
+  STORE_NOT_CREDITING = 'STORE_NOT_CREDITING',
+  SUPPLIER_CUOTA_FIJA = 'SUPPLIER_CUOTA_FIJA',
+  NO_VALID_SUPPLIER_RUC = 'NO_VALID_SUPPLIER_RUC',
+  MISSING_DOCUMENT_NUMBER = 'MISSING_DOCUMENT_NUMBER',
+}
+
+/** Origen de una fila del anexo Crédito Fiscal IVA (solo GraphQL). */
+export enum VatCreditSourceType {
+  PURCHASE = 'PURCHASE',
+  EXPENSE = 'EXPENSE',
+}
+
 export enum BranchStatus {
   ACTIVE = 'ACTIVE',
   INACTIVE = 'INACTIVE',
@@ -634,6 +666,9 @@ registerEnumType(StoreStatus, { name: 'StoreStatus' });
 registerEnumType(FiscalRegime, { name: 'FiscalRegime' });
 registerEnumType(TaxpayerPersonType, { name: 'TaxpayerPersonType' });
 registerEnumType(TaxpayerSize, { name: 'TaxpayerSize' });
+registerEnumType(TaxClassification, { name: 'TaxClassification' });
+registerEnumType(VatCreditStatus, { name: 'VatCreditStatus' });
+registerEnumType(VatCreditSourceType, { name: 'VatCreditSourceType' });
 registerEnumType(BranchStatus, { name: 'BranchStatus' });
 registerEnumType(RoleScope, { name: 'RoleScope' });
 registerEnumType(SessionStatus, { name: 'SessionStatus' });

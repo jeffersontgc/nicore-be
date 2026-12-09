@@ -11,6 +11,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { Store } from '../../stores/entities/store.entity';
+import { TaxClassification } from '../../utils/enums';
 
 /**
  * Impuesto configurado por tienda (IVA, IEPS, etc.).
@@ -58,6 +59,20 @@ export class Tax {
   @Column({ name: 'is_inclusive', type: 'boolean', default: false })
   @Field(() => Boolean)
   isInclusive: boolean;
+
+  /**
+   * Tipo del impuesto: gravado (tasa > 0), exento, exonerado o exportación a
+   * 0 %. Una variante sin impuesto asignado sigue contando como exenta.
+   */
+  @Column({
+    name: 'classification',
+    type: 'enum',
+    enum: TaxClassification,
+    enumName: 'tax_classification',
+    default: TaxClassification.GRAVADO,
+  })
+  @Field(() => TaxClassification)
+  classification: TaxClassification;
 
   /** Indica si el impuesto está activo. */
   @Column({ name: 'is_active', type: 'boolean', default: true })

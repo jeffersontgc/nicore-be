@@ -15,7 +15,7 @@ import { StoreBranch } from '../../stores/entities/store-branch.entity';
 import { Store } from '../../stores/entities/store.entity';
 import { Supplier } from '../../suppliers/entities/supplier.entity';
 import { User } from '../../users/entities/user.entity';
-import { PurchaseReturnStatus } from '../../utils/enums';
+import { PurchaseReturnStatus, VatCreditStatus } from '../../utils/enums';
 import { PurchaseReturnItem } from './purchase-return-item.entity';
 import { Purchase } from './purchase.entity';
 
@@ -133,6 +133,20 @@ export class PurchaseReturn {
   })
   @Field(() => Float)
   taxTotal: number;
+
+  /**
+   * Si el IVA devuelto era crédito fiscal. Nulo = devolución anterior a este
+   * campo: el motor contable no la asienta.
+   */
+  @Column({
+    name: 'vat_credit_status',
+    type: 'enum',
+    enum: VatCreditStatus,
+    enumName: 'vat_credit_status',
+    nullable: true,
+  })
+  @HideField()
+  vatCreditStatus?: VatCreditStatus | null;
 
   /** Total de la devolución. */
   @Column({ type: 'numeric', precision: 15, scale: 2, default: 0 })

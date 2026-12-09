@@ -239,10 +239,12 @@ Lectura con `GqlAuthGuard` + `TenantGuard`. **Escritura con `StoreOwnerGuard`, s
 | `purchaseReturns` | Devoluciones al proveedor |
 | `createPurchaseOrder` / `sendPurchaseOrder` / `confirmPurchaseOrder` / `closePurchaseOrder` / `cancelPurchaseOrder` | El ciclo del pedido |
 | `receivePurchase` | Entra la mercadería, recalcula el costo promedio y avanza el pedido, en **una transacción** |
-| `createPurchaseInvoice` | Crea la deuda. Admite pago inicial; en efectivo sale de la caja abierta |
+| `createPurchaseInvoice` | Crea la deuda. Admite pago inicial; en efectivo sale de la caja abierta. El IVA sale del catálogo (`taxUuids` por línea), con `supplierInvoiceDate` y `taxAdjustment` (±1,00); congela `vatCreditStatus` |
+| `variantTaxDefaults(storeUuid, variantUuids)` | Impuestos activos de cada variante (máx. 200), para precargar la factura |
 | `payPurchaseInvoice` | Abono total o parcial |
 | `cancelPurchaseInvoice` | Solo sin pagos aplicados. Revierte el cargo, no la mercadería |
-| `createPurchaseReturn` | Saca del inventario y baja la deuda |
+| `createPurchaseReturn` | Saca del inventario y baja la deuda por el total con IVA; genera asiento `PURCHASE_RETURN` |
+| `vatCreditAnnex(storeUuid, year, month)` | Anexo «Crédito Fiscal IVA» (A-H) del mes, solo dueño. Módulo `fiscal-reports` |
 
 Tres cosas que no son evidentes:
 
@@ -289,7 +291,7 @@ Lectura con `GqlAuthGuard` + `TenantGuard`. **Apuntar el gasto lo hace cualquier
 | `expenseDetail(uuid)` | Lineas, pagos -marcando cuales salieron de la gaveta- y **`allowedActions`** |
 | `expenseSummary(... groupBy)` | En que se va la plata. Cinco agrupaciones y **el mismo rango del periodo anterior** para comparar |
 | `expenseCategoriesView(... includeInactive)` | Las categorias con lo que se lleva cada una |
-| `createExpense` | Apunta el gasto. Admite pago en el mismo acto, que lo aprueba de una |
+| `createExpense` | Apunta el gasto. Admite pago en el mismo acto, que lo aprueba de una. IVA por `taxUuids` de línea, fecha/RUC/nombre del emisor y `taxAdjustment` |
 | `updateExpense` | Solo en borrador. Las lineas se reemplazan enteras |
 | `approveExpense` | El visto bueno. Desde aqui el gasto ya cuenta |
 | `payExpense` | Entero o en parte. En efectivo sale de la caja abierta |

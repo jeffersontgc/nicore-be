@@ -123,6 +123,14 @@ Confianza **media-alta**.
   ([Legal500](https://www.legal500.com/intelligence/nicaragua/tax/new-tax-reform-comes-into-force-in-nicaragua)).
   La lista vigente exacta **no se confirmó**. Coincide con
   [taxes.md](./taxes.md): el sistema no precarga exentos, los marca el dueño.
+
+  **Confirmado por la contadora del usuario (dic-2026):** la mayoría de los
+  medicamentos están exentos, pero **no todos**: algunos productos de farmacia
+  llevan 15% (ejemplo: el Omega, una vitamina). En la práctica, la factura del
+  proveedor marca con **asterisco (`*`) los productos que llevan IVA**; el resto
+  viene exento. Consecuencia para el diseño: la exención es **por producto**,
+  no por categoría, y en la compra el IVA se decide **línea por línea** según
+  lo que diga la factura del proveedor.
 - **Servicios exentos (art. 136):** salud humana, educación, transporte
   nacional, servicios financieros, alquiler de vivienda no amueblada, entre
   otros. Confianza **media**.
@@ -584,8 +592,8 @@ Prioridad: **O** = obligatorio para declarar; **R** = recomendado.
 | 3 | ~~**Factura conforme a DT 09-2007**~~ **resuelto en lo esencial** | Factura a pedido por venta (`issueInvoice`): `INVOICE` con serie por sucursal (`store_branches.invoice_series`, número `A-000001`, consecutivo atómico), autorización DGI por sucursal (número y fecha, opcionales, copiadas a la venta), contado o crédito, base gravada / exenta / IVA por tasa (`saleDocument`). **Pendiente:** proforma, modo contingencia, nota de crédito imprimible con formato fiscal, ESC/POS, exento vs exonerado (gap 7) | Número de autorización DGI, serie por sucursal, contado o crédito, base / exento / IVA separados, proforma, modo contingencia | O |
 | 4 | ~~**RUC del cliente en la venta**~~ **resuelto** | `createSale` acepta `customerTaxId` y `customerName` (RUC validado con `utils/ruc.ts`); si no se teclean, se copian de la ficha del cliente registrado. Se escriben `sales.customer_tax_id` y `customer_name`. El RUC tecleado no se guarda en la ficha | Crédito fiscal del comprador (art. 116) | O |
 | 5 | ~~**Ticket sin contenido fiscal**~~ **resuelto (backend)** | `saleDocument` devuelve encabezado de tienda, RUC, serie y número, cliente, gravado / exento / IVA, contado o crédito y autorización; la impresión es del frontend (`window.print()`) | DT 09-2007 | O |
-| 6 | **IVA de compras y gastos** | `tax_amount` tecleado por línea; `purchase_item_taxes` nunca se escribe; devoluciones de compra con impuesto 0 y sin asiento | Anexo de crédito fiscal (RUC, documento, fecha, monto sin IVA, IVA); proveedor de cuota fija no da crédito; prorrata | O |
-| 7 | **Clasificación del impuesto** | `taxes` sin tipo; exento = "no tiene impuesto" | Gravado 15% / exento art. 127 / exonerado con constancia / 0% exportación | O |
+| 6 | ~~**IVA de compras y gastos**~~ **resuelto (backend)** | El IVA sale de los impuestos del catálogo por línea (`taxUuids`) y se guarda en `purchase_item_taxes` / `expense_item_taxes` con snapshot; `vat_credit_status` por documento (tienda sin IVA o cuota fija, proveedor cuota fija, RUC válido, número de documento); no acreditable va a costo; devoluciones de compra con IVA y asiento `PURCHASE_RETURN`; `vatCreditAnnex` devuelve las filas A-H del mes. **Pendiente:** prorrata (art. 121: fórmula sin confirmar y exige marcar compras «comunes»), códigos de renglón (columna H), export Excel (paso 7) | Anexo de crédito fiscal (RUC, documento, fecha, monto sin IVA, IVA); proveedor de cuota fija no da crédito; prorrata | O |
+| 7 | ~~**Clasificación del impuesto**~~ **resuelto** | `taxes.classification` (`GRAVADO`/`EXENTO`/`EXONERADO`/`EXPORTACION`), congelada por línea; `saleDocument` separa gravado, exento, exonerado y 0 %. Una variante sin impuesto sigue siendo exenta | Gravado 15% / exento art. 127 / exonerado con constancia / 0% exportación | O |
 | 8 | **Retenciones** | Solo la cuenta `2104`, a mano | Catálogo de códigos y alícuotas, mínimo C$1,000, constancia (6 campos), retenciones sufridas (tarjeta 1.5%, 2% de clientes) | O |
 | 9 | **Liquidación mensual** | Un solo número `taxDue` en el resumen | Débito − crédito con saldo a favor arrastrado; anticipo PMD menos retenciones sufridas | O |
 | 10 | **Planilla de ingresos v2.1** | Reportes sin dimensión de sucursal | Rangos de facturas y serie por sucursal; gravado bienes / servicios, exento, exonerado, base PMD | O |
@@ -612,11 +620,11 @@ En orden de dependencia, no de tamaño:
 1. ~~**Bug de la anulación**~~ — **resuelto**: anular una venta contabilizada revierte su asiento.
 2. ~~**Perfil fiscal de la tienda** (gap 1) y **validación de RUC** (14)~~ —
    **resuelto**. Todo lo demás pregunta por el régimen.
-3. **Clasificación del impuesto** (7) y **plan de cuentas** (15).
+3. ~~**Clasificación del impuesto** (7)~~ — **resuelto**. Queda el **plan de cuentas** (15).
 4. ~~**Factura con serie, autorización y RUC del cliente** (3, 4, 5)~~ —
    **resuelto** (ver `sales-history.md` y `taxes.md`). Quedan proforma,
    contingencia, imprimir la nota de crédito y ESC/POS.
-5. **IVA de compras y gastos por catálogo** (6), con régimen del proveedor.
+5. ~~**IVA de compras y gastos por catálogo** (6), con régimen del proveedor~~ — **resuelto (backend)**; la prorrata queda como deuda.
 6. **Liquidación mensual IVA y PMD** (9) y **planilla de ingresos por sucursal** (10).
 7. **Exportación Excel de anexos** con layout versionado (2).
 8. **Retenciones** (8).

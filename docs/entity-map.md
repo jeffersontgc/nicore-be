@@ -119,6 +119,7 @@ estas clases y rutas.
 | expense_categories | expenses | ExpenseCategory | src/expenses/entities/expense-category.entity.ts |
 | expenses | expenses | Expense | src/expenses/entities/expense.entity.ts |
 | expense_items | expenses | ExpenseItem | src/expenses/entities/expense-item.entity.ts |
+| expense_item_taxes | expenses | ExpenseItemTax | src/expenses/entities/expense-item-tax.entity.ts |
 | expense_payments | expenses | ExpensePayment | src/expenses/entities/expense-payment.entity.ts |
 | attachments | attachments | Attachment | src/attachments/entities/attachment.entity.ts |
 | notification_templates | notifications | NotificationTemplate | src/notifications/entities/notification-template.entity.ts |

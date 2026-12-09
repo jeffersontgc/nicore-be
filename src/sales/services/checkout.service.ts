@@ -24,6 +24,7 @@ import {
   PaymentStatus,
   SaleSource,
   SaleStatus,
+  TaxClassification,
 } from '../../utils/enums';
 import { RUC_FORMAT_MESSAGE, isValidRuc, normalizeRuc } from '../../utils/ruc';
 import { Sale } from '../entities/sale.entity';
@@ -74,6 +75,7 @@ interface Variant {
     name: string;
     rate: number;
     inclusive: boolean;
+    classification: TaxClassification;
   }>;
 }
 
@@ -90,6 +92,7 @@ interface PricedLine {
     taxId: number;
     name: string;
     rate: number;
+    classification: TaxClassification;
     amount: number;
   }>;
 }
@@ -681,6 +684,7 @@ export class CheckoutService {
         taxId: t.id,
         name: t.name,
         rate: t.rate,
+        classification: t.classification,
         amount: inclusiveRate
           ? money((inclusiveTax * t.rate) / inclusiveRate)
           : 0,
@@ -689,6 +693,7 @@ export class CheckoutService {
         taxId: t.id,
         name: t.name,
         rate: t.rate,
+        classification: t.classification,
         amount: money(base * t.rate),
       })),
     ];
@@ -784,6 +789,7 @@ export class CheckoutService {
             taxId: tax.taxId,
             taxName: tax.name,
             taxRate: tax.rate,
+            taxClassification: tax.classification,
             taxAmount: tax.amount,
           }),
         );
@@ -963,10 +969,12 @@ export class CheckoutService {
             name: string;
             rate: string;
             is_inclusive: boolean;
+            classification: TaxClassification;
           }>
         >(
           `
-          SELECT pvt.product_variant_id, t.id AS tax_id, t.name, t.rate, t.is_inclusive
+          SELECT pvt.product_variant_id, t.id AS tax_id, t.name, t.rate, t.is_inclusive,
+                 t.classification
             FROM product_variant_taxes pvt
             JOIN taxes t ON t.id = pvt.tax_id
            WHERE t.is_active = true
@@ -985,6 +993,7 @@ export class CheckoutService {
         name: tax.name,
         rate: Number(tax.rate),
         inclusive: tax.is_inclusive,
+        classification: tax.classification,
       });
       byVariant.set(key, list);
     }

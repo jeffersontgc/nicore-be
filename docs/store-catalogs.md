@@ -109,7 +109,7 @@ pintar los botones— y solo la escritura pide dueño.
 | Operación | Qué hace |
 |---|---|
 | `storeCatalogs(storeUuid)` | Los tres catálogos con su uso, en una consulta |
-| `createTax` · `updateTax` · `setTaxActive` | El impuesto. La tasa va en **fracción**: el 15 % es `0.15` |
+| `createTax` · `updateTax` · `setTaxActive` | El impuesto. La tasa va en **fracción**: el 15 % es `0.15`. Lleva `classification` (`GRAVADO` por omisión; exento, exonerado y exportación exigen tasa 0 y gravado exige tasa > 0, sobre el estado resultante) |
 | `createPriceList` · `updatePriceList` · `setPriceListActive` | La lista. La primera de una tienda queda como la de siempre |
 | `createPaymentMethod` · `updatePaymentMethod` · `setPaymentMethodActive` | La forma de cobro. Sin `type` en el update |
 

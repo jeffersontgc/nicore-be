@@ -12,7 +12,7 @@ import {
   type Relation,
   UpdateDateColumn,
 } from 'typeorm';
-import { SupplierStatus, SupplierType } from '../../utils/enums';
+import { FiscalRegime, SupplierStatus, SupplierType } from '../../utils/enums';
 import { Store } from '../../stores/entities/store.entity';
 import { SupplierContact } from './supplier-contact.entity';
 import { SupplierAddress } from './supplier-address.entity';
@@ -101,6 +101,17 @@ export class Supplier {
   @Column({ name: 'tax_id', type: 'varchar', length: 100, nullable: true })
   @Field(() => String, { nullable: true })
   taxId?: string;
+
+  /** Régimen del proveedor ante la DGI. Nulo = sin declarar. */
+  @Column({
+    name: 'fiscal_regime',
+    type: 'enum',
+    enum: FiscalRegime,
+    enumName: 'fiscal_regime',
+    nullable: true,
+  })
+  @Field(() => FiscalRegime, { nullable: true })
+  fiscalRegime?: FiscalRegime | null;
 
   /** Correo electrónico principal. */
   @Column({ name: 'email', type: 'varchar', length: 255, nullable: true })

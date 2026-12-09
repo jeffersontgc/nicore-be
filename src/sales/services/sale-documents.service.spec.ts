@@ -3,7 +3,12 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
-import { DocumentType, FiscalRegime, SaleStatus } from '../../utils/enums';
+import {
+  DocumentType,
+  FiscalRegime,
+  SaleStatus,
+  TaxClassification,
+} from '../../utils/enums';
 import { InvoiceIssuerService } from './invoice-issuer.service';
 import { SaleDocumentsService } from './sale-documents.service';
 
@@ -52,7 +57,7 @@ const LINES = [
     subtotal: '100.00',
     tax_amount: '15.00',
     total: '115.00',
-    is_taxed: true,
+    tax_classification: TaxClassification.GRAVADO,
   },
   {
     product_name: 'Arroz',
@@ -63,7 +68,7 @@ const LINES = [
     subtotal: '50.00',
     tax_amount: '0',
     total: '50.00',
-    is_taxed: false,
+    tax_classification: TaxClassification.EXENTO,
   },
 ];
 const TAXES = [
@@ -117,10 +122,66 @@ describe('SaleDocumentsService', () => {
       { name: 'IVA', rate: 0.15, base: 100, amount: 15 },
     ]);
     expect(doc.lines.map((l) => l.isTaxed)).toEqual([true, false]);
+    expect(doc.lines.map((l) => l.taxClassification)).toEqual([
+      TaxClassification.GRAVADO,
+      TaxClassification.EXENTO,
+    ]);
+    expect(doc.zeroRatedBase).toBe(0);
+    expect(doc.exoneratedBase).toBe(0);
     expect(doc.payments).toEqual([
       { methodName: 'Efectivo', amount: 165, reference: null },
     ]);
     expect(query).toHaveBeenCalledTimes(4);
+  });
+
+  it('separa las cuatro bases por clasificación y suman el subtotal', async () => {
+    const line = (classification: TaxClassification, subtotal: string) => ({
+      ...LINES[1],
+      subtotal,
+      tax_classification: classification,
+    });
+    mockQueries(
+      buildHeader({ subtotal: '100.00' }),
+      [
+        line(TaxClassification.GRAVADO, '40.00'),
+        line(TaxClassification.EXPORTACION, '30.00'),
+        line(TaxClassification.EXENTO, '20.00'),
+        line(TaxClassification.EXONERADO, '10.00'),
+      ],
+      [],
+    );
+    const doc = await service.find(SCOPE, 'u');
+    expect(doc.taxableBase).toBe(40);
+    expect(doc.zeroRatedBase).toBe(30);
+    expect(doc.exemptBase).toBe(20);
+    expect(doc.exoneratedBase).toBe(10);
+    expect(
+      doc.taxableBase + doc.zeroRatedBase + doc.exemptBase + doc.exoneratedBase,
+    ).toBe(doc.subtotal);
+  });
+
+  it('regresión gap 7: una línea con impuesto de tasa 0 (EXENTO) no suma en la base gravada', async () => {
+    mockQueries(
+      buildHeader({ subtotal: '50.00', tax_total: '0' }),
+      [{ ...LINES[1], tax_classification: TaxClassification.EXENTO }],
+      [],
+    );
+    const doc = await service.find(SCOPE, 'u');
+    expect(doc.taxableBase).toBe(0);
+    expect(doc.exemptBase).toBe(50);
+    expect(doc.taxes).toEqual([]);
+  });
+
+  it('pide solo impuestos GRAVADO para taxes[] y clasifica en SQL con precedencia', async () => {
+    mockQueries(buildHeader());
+    await service.find(SCOPE, 'u');
+    const sqls = (query.mock.calls as string[][]).map((c) => c[0]);
+    const order = ['GRAVADO', 'EXPORTACION', 'EXONERADO'].map((name) =>
+      sqls[1].indexOf(`'${name}'`),
+    );
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(sqls[2]).toContain("t.tax_classification = 'GRAVADO'");
   });
 
   it('devuelve la autorización copiada en la venta', async () => {

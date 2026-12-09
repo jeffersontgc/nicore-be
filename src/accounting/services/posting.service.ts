@@ -8,7 +8,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
-import { AccountingPeriodStatus } from '../../utils/enums';
+import { AccountingPeriodStatus, VatCreditStatus } from '../../utils/enums';
 import { AccountingSetupService } from './accounting-setup.service';
 
 type Row = Record<string, string | null>;
@@ -157,6 +157,11 @@ export class PostingService {
         type: 'PURCHASE',
         label: 'Compras',
         run: (m) => this.postPurchases(m, ctx),
+      },
+      {
+        type: 'PURCHASE_RETURN',
+        label: 'Devoluciones a proveedores',
+        run: (m) => this.postPurchaseReturns(m, ctx),
       },
       {
         type: 'PURCHASE_PAYMENT',
@@ -534,6 +539,7 @@ export class PostingService {
     const accounts = await this.accountsFor(manager, storeId, [
       'INVENTORY',
       'VAT_RECEIVABLE',
+      'COST_OF_GOODS',
       'ACCOUNTS_PAYABLE',
     ]);
 
@@ -541,7 +547,7 @@ export class PostingService {
       `
       SELECT p.id::text AS id, p.purchase_number, p.supplier_id::text AS supplier_id,
              p.purchase_date::text AS entry_date, p.subtotal, p.tax_total, p.total,
-             p.supplier_invoice_number
+             p.supplier_invoice_number, p.vat_credit_status::text AS vat_credit_status
         FROM purchases p
        WHERE p.store_id = $1
          AND p.status NOT IN ('DRAFT', 'CANCELLED')
@@ -575,12 +581,23 @@ export class PostingService {
           debit: subtotal,
           credit: 0,
         });
-      if (tax !== 0)
+      // El IVA es crédito fiscal solo si el documento quedó marcado
+      // `CREDITABLE` al registrarse; si no, es un costo más. Va a "Costo de
+      // ventas" y no a "Inventario": el costo del kardex sale de la recepción
+      // (sin IVA), y capitalizarlo acá dejaría un residuo eterno entre el
+      // mayor y el kardex.
+      if (tax !== 0) {
+        const isCreditable =
+          row.vat_credit_status === VatCreditStatus.CREDITABLE;
         lines.push({
-          accountId: accounts.VAT_RECEIVABLE,
+          accountId: isCreditable
+            ? accounts.VAT_RECEIVABLE
+            : accounts.COST_OF_GOODS,
           debit: tax,
           credit: 0,
+          ...(!isCreditable && { description: 'IVA no acreditable' }),
         });
+      }
       if (total !== 0) {
         lines.push({
           accountId: accounts.ACCOUNTS_PAYABLE,
@@ -604,6 +621,119 @@ export class PostingService {
         sourceType: 'PURCHASE',
         sourceId: row.id,
         reference: row.supplier_invoice_number ?? row.purchase_number,
+        lines,
+        userId,
+      });
+
+      if (written !== null) {
+        posted += 1;
+        amount += total;
+      } else {
+        skipped += 1;
+      }
+    }
+
+    return { posted, skipped, amount };
+  }
+
+  /**
+   * Una devolución a proveedor: baja la deuda por el total con IVA, sale la
+   * mercadería del inventario y el IVA vuelve por donde entró (crédito fiscal
+   * o costo, según el estado de la compra).
+   *
+   * Solo se procesan las devoluciones con `vat_credit_status` no nulo, que son
+   * las registradas con IVA: barrer meses viejos no inventa asientos en
+   * períodos ya cerrados.
+   */
+  private async postPurchaseReturns(
+    manager: EntityManager,
+    ctx: PostingContext,
+  ) {
+    const { storeId, timezone, from, to, userId } = ctx;
+    const accounts = await this.accountsFor(manager, storeId, [
+      'INVENTORY',
+      'VAT_RECEIVABLE',
+      'COST_OF_GOODS',
+      'ACCOUNTS_PAYABLE',
+    ]);
+
+    const rows: Row[] = await manager.query(
+      `
+      SELECT r.id::text AS id, r.return_number, r.supplier_id::text AS supplier_id,
+             (coalesce(r.completed_at, r.created_at) AT TIME ZONE $4)::date::text
+               AS entry_date,
+             r.subtotal, r.tax_total, r.total,
+             r.vat_credit_status::text AS vat_credit_status
+        FROM purchase_returns r
+       WHERE r.store_id = $1
+         AND r.status = 'COMPLETED'
+         AND r.vat_credit_status IS NOT NULL
+         AND (coalesce(r.completed_at, r.created_at) AT TIME ZONE $4)::date
+             BETWEEN $2::date AND $3::date
+         AND NOT EXISTS (
+           SELECT 1 FROM journal_entries e
+            WHERE e.store_id = r.store_id
+              AND e.source_type = 'PURCHASE_RETURN' AND e.source_id = r.id::text
+         )
+       ORDER BY r.id
+      `,
+      [storeId, from, to, timezone],
+    );
+
+    let posted = 0;
+    let skipped = 0;
+    let amount = 0;
+
+    for (const row of rows) {
+      const subtotal = money(row.subtotal);
+      const tax = money(row.tax_total);
+      const total = money(row.total);
+      const supplierId = row.supplier_id ? Number(row.supplier_id) : null;
+
+      const lines: Line[] = [];
+      if (total !== 0) {
+        lines.push({
+          accountId: accounts.ACCOUNTS_PAYABLE,
+          debit: total,
+          credit: 0,
+          supplierId,
+          description: 'Baja de la deuda con el proveedor',
+        });
+      }
+      if (subtotal !== 0) {
+        lines.push({
+          accountId: accounts.INVENTORY,
+          debit: 0,
+          credit: subtotal,
+          description: 'Mercadería que se devuelve',
+        });
+      }
+      if (tax !== 0) {
+        const isCreditable =
+          row.vat_credit_status === VatCreditStatus.CREDITABLE;
+        lines.push({
+          accountId: isCreditable
+            ? accounts.VAT_RECEIVABLE
+            : accounts.COST_OF_GOODS,
+          debit: 0,
+          credit: tax,
+          ...(!isCreditable && { description: 'IVA no acreditable' }),
+        });
+      }
+
+      if (lines.length === 0) {
+        skipped += 1;
+        continue;
+      }
+
+      const written = await this.write(manager, {
+        storeId,
+        journalCode: 'COM',
+        date: row.entry_date as string,
+        description: `Devolución a proveedor ${row.return_number}`,
+        sourceType: 'PURCHASE_RETURN',
+        sourceId: row.id,
+        reference: row.return_number,
         lines,
         userId,
       });
@@ -727,7 +857,8 @@ export class PostingService {
       `
       SELECT x.id::text AS id, x.expense_number, x.supplier_id::text AS supplier_id,
              x.employee_id::text AS employee_id, x.expense_date::text AS entry_date,
-             x.subtotal, x.tax_total, x.total, x.vendor_reference, x.description
+             x.subtotal, x.tax_total, x.total, x.vendor_reference, x.description,
+             x.vat_credit_status::text AS vat_credit_status
         FROM expenses x
        WHERE x.store_id = $1
          AND x.deleted_at IS NULL
@@ -753,6 +884,9 @@ export class PostingService {
       const total = money(row.total);
       const supplierId = row.supplier_id ? Number(row.supplier_id) : null;
       const employeeId = row.employee_id ? Number(row.employee_id) : null;
+      // IVA no acreditable: se suma a la cuenta de cada línea y no hay línea de
+      // "IVA acreditable". El crédito sigue en una sola línea por gasto.
+      const isCreditable = row.vat_credit_status === VatCreditStatus.CREDITABLE;
 
       // El gasto se reparte por línea: cada categoría puede tener su propia
       // cuenta. Sin este reparto, el estado de resultados diría que la tienda
@@ -766,7 +900,8 @@ export class PostingService {
         -- esquema y estaban sin usar; es exactamente para esto que están.
         SELECT coalesce(i.accounting_account_id, c.accounting_account_id, $2)::text
                  AS account_id,
-               sum(i.subtotal) AS monto,
+               sum(i.subtotal + CASE WHEN $3::boolean THEN 0 ELSE i.tax_amount END)
+                 AS monto,
                coalesce(c.name, 'Sin categoría') AS label
           FROM expense_items i
           LEFT JOIN expense_categories c ON c.id = i.expense_category_id
@@ -774,7 +909,7 @@ export class PostingService {
          GROUP BY coalesce(i.accounting_account_id, c.accounting_account_id, $2),
                   coalesce(c.name, 'Sin categoría')
         `,
-        [Number(row.id), accounts.OPERATING_EXPENSES],
+        [Number(row.id), accounts.OPERATING_EXPENSES, isCreditable],
       );
 
       const lines: Line[] = [];
@@ -790,7 +925,7 @@ export class PostingService {
           employeeId,
         });
       }
-      if (tax !== 0)
+      if (tax !== 0 && isCreditable)
         lines.push({
           accountId: accounts.VAT_RECEIVABLE,
           debit: tax,

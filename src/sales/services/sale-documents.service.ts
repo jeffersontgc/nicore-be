@@ -7,7 +7,12 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
-import { DocumentType, FiscalRegime, SaleStatus } from '../../utils/enums';
+import {
+  DocumentType,
+  FiscalRegime,
+  SaleStatus,
+  TaxClassification,
+} from '../../utils/enums';
 import {
   PosInvoicing,
   SaleDocument,
@@ -63,7 +68,7 @@ interface LineRow {
   subtotal: string;
   tax_amount: string;
   total: string;
-  is_taxed: boolean;
+  tax_classification: TaxClassification;
 }
 
 interface TaxRow {
@@ -136,12 +141,16 @@ export class SaleDocumentsService {
       this.loadPayments(saleId),
     ]);
 
-    const taxableBase = money(
-      lines.filter((l) => l.isTaxed).reduce((a, l) => a + l.subtotal, 0),
-    );
-    const exemptBase = money(
-      lines.filter((l) => !l.isTaxed).reduce((a, l) => a + l.subtotal, 0),
-    );
+    const baseOf = (classification: TaxClassification): number =>
+      money(
+        lines
+          .filter((l) => l.taxClassification === classification)
+          .reduce((a, l) => a + l.subtotal, 0),
+      );
+    const taxableBase = baseOf(TaxClassification.GRAVADO);
+    const zeroRatedBase = baseOf(TaxClassification.EXPORTACION);
+    const exemptBase = baseOf(TaxClassification.EXENTO);
+    const exoneratedBase = baseOf(TaxClassification.EXONERADO);
     const taxTotal = money(header.tax_total);
     const creditAmount = money(header.credit_amount);
 
@@ -172,7 +181,9 @@ export class SaleDocumentsService {
       subtotal: money(header.subtotal),
       discountTotal: money(header.discount_total),
       taxableBase,
+      zeroRatedBase,
       exemptBase,
+      exoneratedBase,
       taxes,
       taxTotal,
       total: money(header.total),
@@ -220,8 +231,18 @@ export class SaleDocumentsService {
     const rows = await this.dataSource.query<LineRow[]>(
       `SELECT si.product_name, si.sku, si.quantity, si.unit_price,
               si.discount_amount, si.subtotal, si.tax_amount, si.total,
-              EXISTS (SELECT 1 FROM sale_item_taxes t WHERE t.sale_item_id = si.id)
-                AS is_taxed
+              -- Precedencia GRAVADO > EXPORTACION > EXONERADO > EXENTO; sin filas
+              -- de impuesto la línea es EXENTO.
+              coalesce(
+                (SELECT CASE
+                          WHEN bool_or(t.tax_classification = 'GRAVADO') THEN 'GRAVADO'
+                          WHEN bool_or(t.tax_classification = 'EXPORTACION') THEN 'EXPORTACION'
+                          WHEN bool_or(t.tax_classification = 'EXONERADO') THEN 'EXONERADO'
+                          ELSE 'EXENTO'
+                        END
+                   FROM sale_item_taxes t WHERE t.sale_item_id = si.id),
+                'EXENTO'
+              ) AS tax_classification
          FROM sale_items si
         WHERE si.sale_id = $1
         ORDER BY si.id`,
@@ -236,7 +257,8 @@ export class SaleDocumentsService {
       subtotal: money(r.subtotal),
       taxAmount: money(r.tax_amount),
       total: money(r.total),
-      isTaxed: r.is_taxed,
+      isTaxed: r.tax_classification === TaxClassification.GRAVADO,
+      taxClassification: r.tax_classification,
     }));
   }
 
@@ -246,7 +268,7 @@ export class SaleDocumentsService {
               sum(si.subtotal) AS base, sum(t.tax_amount) AS amount
          FROM sale_item_taxes t
          JOIN sale_items si ON si.id = t.sale_item_id
-        WHERE si.sale_id = $1
+        WHERE si.sale_id = $1 AND t.tax_classification = 'GRAVADO'
         GROUP BY t.tax_name, t.tax_rate
         ORDER BY t.tax_name, t.tax_rate`,
       [saleId],

@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { FiscalRegime } from '../../utils/enums';
 import {
   FetchSupplierDirectoryArgs,
   FetchSupplierProductsArgs,
@@ -114,7 +115,7 @@ export class SupplierViewsService {
       SELECT sup.uuid::text AS uuid,
              ${this.supplierName('sup')} AS name,
              sup.supplier_code, sup.type::text AS type, sup.status::text AS status,
-             sup.tax_id, sup.phone, sup.email,
+             sup.tax_id, sup.fiscal_regime::text AS fiscal_regime, sup.phone, sup.email,
              sup.payment_terms_days, sup.credit_limit,
              debt.balance, debt.overdue, debt.open_invoices, debt.worst_days,
              hist.last_date, hist.purchase_count, hist.last_year,
@@ -150,6 +151,7 @@ export class SupplierViewsService {
       type: row.type as string,
       status: row.status as string,
       taxId: row.tax_id,
+      fiscalRegime: (row.fiscal_regime as FiscalRegime | null) ?? null,
       phone: row.phone,
       email: row.email,
       paymentTermsDays: num(row.payment_terms_days),
@@ -187,7 +189,7 @@ export class SupplierViewsService {
              ${this.supplierName('sup')} AS name,
              sup.business_name, sup.firstname, sup.lastname, sup.supplier_code,
              sup.type::text AS type, sup.status::text AS status,
-             sup.tax_id, sup.identity_document, sup.email, sup.phone, sup.website,
+             sup.tax_id, sup.fiscal_regime::text AS fiscal_regime, sup.identity_document, sup.email, sup.phone, sup.website,
              sup.payment_terms_days, sup.credit_limit, sup.notes, sup.created_at,
              debt.balance, debt.overdue, debt.open_invoices, debt.worst_days,
              hist.purchase_count, hist.purchased_total, hist.last_year,
@@ -247,6 +249,7 @@ export class SupplierViewsService {
       type: row.type as string,
       status: row.status as string,
       taxId: row.tax_id,
+      fiscalRegime: (row.fiscal_regime as FiscalRegime | null) ?? null,
       identityDocument: row.identity_document,
       email: row.email,
       phone: row.phone,

@@ -83,6 +83,7 @@ export class SuppliersWriteService {
           lastname: input.lastname?.trim() || undefined,
           supplierCode: code,
           taxId: resolveTaxIdForCreate(input.taxId),
+          fiscalRegime: input.fiscalRegime,
           email: input.email?.trim() || undefined,
           phone: input.phone?.trim() || undefined,
           status: SupplierStatus.ACTIVE,
@@ -129,6 +130,9 @@ export class SuppliersWriteService {
           lastname: trimmed(input.lastname),
         }),
         ...(taxIdChange.changed && { taxId: taxIdChange.value }),
+        ...(input.fiscalRegime !== undefined && {
+          fiscalRegime: input.fiscalRegime,
+        }),
         ...(input.email !== undefined && { email: trimmed(input.email) }),
         ...(input.phone !== undefined && { phone: trimmed(input.phone) }),
         ...(input.paymentTermsDays !== undefined && {

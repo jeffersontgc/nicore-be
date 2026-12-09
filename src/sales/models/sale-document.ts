@@ -1,6 +1,11 @@
 import { Field, Float, ObjectType } from '@nestjs/graphql';
 
-import { DocumentType, FiscalRegime, SaleStatus } from '../../utils/enums';
+import {
+  DocumentType,
+  FiscalRegime,
+  SaleStatus,
+  TaxClassification,
+} from '../../utils/enums';
 
 /** Si la sucursal puede ofrecer factura en el POS, y si no, por qué. */
 @ObjectType()
@@ -45,8 +50,14 @@ export class SaleDocumentLine {
   @Field(() => Float) taxAmount: number;
   @Field(() => Float) total: number;
 
-  /** Tiene filas en `sale_item_taxes`. */
+  /** `taxClassification == GRAVADO`. */
   @Field(() => Boolean) isTaxed: boolean;
+
+  /**
+   * Precedencia `GRAVADO > EXPORTACION > EXONERADO > EXENTO`; sin filas de
+   * impuesto es `EXENTO`.
+   */
+  @Field(() => TaxClassification) taxClassification: TaxClassification;
 }
 
 @ObjectType()
@@ -56,7 +67,7 @@ export class SaleDocumentTax {
   /** Fracción, como se guarda: 0.15. */
   @Field(() => Float) rate: number;
 
-  /** Suma del subtotal de las líneas con este impuesto. */
+  /** Suma del subtotal de las líneas con este impuesto (solo `GRAVADO`). */
   @Field(() => Float) base: number;
   @Field(() => Float) amount: number;
 }
@@ -71,8 +82,8 @@ export class SaleDocumentPayment {
 /**
  * Contenido fiscal completo de una venta cobrada, para imprimir y reimprimir.
  *
- * El gravado y el exento se calculan al leer (docs/taxes.md): provisional hasta
- * resolver el gap 7 de docs/dgi-nicaragua.md.
+ * Las bases se separan al leer por el tipo congelado en `sale_item_taxes`
+ * (docs/taxes.md).
  */
 @ObjectType()
 export class SaleDocument {
@@ -98,11 +109,20 @@ export class SaleDocument {
   @Field(() => String, { nullable: true }) sellerName: string | null;
   @Field(() => [SaleDocumentLine]) lines: SaleDocumentLine[];
 
-  /** `taxableBase + exemptBase`: sin IVA y ya con descuento. */
+  /**
+   * Sin IVA y ya con descuento. Invariante: `taxableBase + zeroRatedBase +
+   * exemptBase + exoneratedBase`.
+   */
   @Field(() => Float) subtotal: number;
   @Field(() => Float) discountTotal: number;
+  /** Σ subtotal de líneas `GRAVADO`. */
   @Field(() => Float) taxableBase: number;
+  /** Σ subtotal de líneas `EXPORTACION` (tasa 0 %). */
+  @Field(() => Float) zeroRatedBase: number;
+  /** Σ subtotal de líneas `EXENTO` (incluye las sin impuesto). */
   @Field(() => Float) exemptBase: number;
+  /** Σ subtotal de líneas `EXONERADO`. */
+  @Field(() => Float) exoneratedBase: number;
   @Field(() => [SaleDocumentTax]) taxes: SaleDocumentTax[];
   @Field(() => Float) taxTotal: number;
   @Field(() => Float) total: number;

@@ -9,6 +9,7 @@ import { Repository } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { TaxClassification } from '../../utils/enums';
 import { SuccessResponse } from '../../utils/models/success';
 import { Brand } from '../entities/brand.entity';
 import { Category } from '../entities/category.entity';
@@ -21,6 +22,7 @@ import {
   CreateUnitInput,
   UpdateCategoryInput,
 } from '../dto/catalog-setup.input';
+import { assertClassificationMatchesRate } from '../tax-classification.rules';
 
 /** `Bebidas y jugos` → `BEBIDAS-Y-JUGOS`. */
 const toCode = (value: string, max = 40): string =>
@@ -216,6 +218,8 @@ export class CatalogSetupService {
   ): Promise<SuccessResponse> {
     const storeId = this.singleStoreId(scope);
     const code = input.code.trim().toUpperCase();
+    const classification = input.classification ?? TaxClassification.GRAVADO;
+    assertClassificationMatchesRate(classification, input.rate);
 
     if (await this.taxRepo.exists({ where: { storeId, code } })) {
       throw new ConflictException(`Ya hay un impuesto con el código ${code}.`);
@@ -228,6 +232,7 @@ export class CatalogSetupService {
         name: input.name.trim(),
         code,
         rate: input.rate,
+        classification,
         isInclusive: input.isInclusive ?? false,
         isActive: true,
       }),

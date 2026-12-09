@@ -52,6 +52,7 @@ import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { BillingModule } from './billing/billing.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
+import { FiscalReportsModule } from './fiscal-reports/fiscal-reports.module';
 
 @Module({
   imports: [
@@ -176,6 +177,7 @@ import { DashboardsModule } from './dashboards/dashboards.module';
     DeliveriesModule,
     AccountingModule,
     ExpensesModule,
+    FiscalReportsModule,
     CommissionsModule,
     NotificationsModule,
     AuditModule,

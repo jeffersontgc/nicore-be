@@ -8,6 +8,7 @@ import {
   type Relation,
 } from 'typeorm';
 import { Tax } from '../../products/entities/tax.entity';
+import { TaxClassification } from '../../utils/enums';
 import { PurchaseItem } from './purchase-item.entity';
 
 /**
@@ -55,6 +56,16 @@ export class PurchaseItemTax {
   @Column({ name: 'tax_rate', type: 'numeric', precision: 8, scale: 4 })
   @Field(() => Float)
   taxRate: number;
+
+  /** Tipo del impuesto al momento de la compra. */
+  @Column({
+    name: 'tax_classification',
+    type: 'enum',
+    enum: TaxClassification,
+    enumName: 'tax_classification',
+  })
+  @Field(() => TaxClassification)
+  taxClassification: TaxClassification;
 
   /** Monto de impuesto calculado. */
   @Column({ name: 'tax_amount', type: 'numeric', precision: 15, scale: 2 })

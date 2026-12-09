@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { TenantScope } from '../../common/tenant/tenant-scope';
+import { FiscalRegime } from '../../utils/enums';
 import { RUC_FORMAT_MESSAGE } from '../../utils/ruc';
 import { SuppliersWriteService } from './suppliers-write.service';
 
@@ -16,6 +17,7 @@ describe('SuppliersWriteService (RUC)', () => {
   let supplier: Record<string, unknown>;
   let update: jest.Mock;
   let findOne: jest.Mock;
+  let create: jest.Mock;
 
   beforeEach(async () => {
     supplier = {
@@ -26,11 +28,12 @@ describe('SuppliersWriteService (RUC)', () => {
     };
     update = jest.fn().mockResolvedValue(undefined);
     findOne = jest.fn(() => Promise.resolve(supplier));
+    create = jest.fn((_entity: unknown, data: object) => data);
     const manager = {
       findOne,
       update,
-      save: jest.fn(),
-      create: jest.fn(),
+      save: jest.fn((row: object) => Promise.resolve({ uuid: 'u', ...row })),
+      create,
     };
     const module = await Test.createTestingModule({
       providers: [
@@ -100,5 +103,50 @@ describe('SuppliersWriteService (RUC)', () => {
         taxId: 'xyz',
       }),
     ).rejects.toThrow(RUC_FORMAT_MESSAGE);
+  });
+
+  describe('régimen fiscal del proveedor', () => {
+    it('el alta guarda fiscalRegime; omitido queda sin declarar', async () => {
+      findOne.mockResolvedValue(null);
+      await service.create(SCOPE, {
+        storeUuid: STORE_UUID,
+        businessName: 'Don Pedro',
+        fiscalRegime: FiscalRegime.CUOTA_FIJA,
+      });
+      expect(create).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ fiscalRegime: FiscalRegime.CUOTA_FIJA }),
+      );
+
+      await service.create(SCOPE, {
+        storeUuid: STORE_UUID,
+        businessName: 'Otra Distribuidora',
+      });
+      expect(create).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ fiscalRegime: undefined }),
+      );
+    });
+
+    it('la edición cambia el régimen', async () => {
+      await service.update(SCOPE, {
+        storeUuid: STORE_UUID,
+        uuid: SUPPLIER_UUID,
+        fiscalRegime: FiscalRegime.GENERAL,
+      });
+      expect(update).toHaveBeenCalledWith(expect.anything(), 7, {
+        fiscalRegime: FiscalRegime.GENERAL,
+      });
+    });
+
+    it('omitirlo en la edición no lo toca', async () => {
+      await service.update(SCOPE, {
+        storeUuid: STORE_UUID,
+        uuid: SUPPLIER_UUID,
+        phone: '8888-0000',
+      });
+      const patch = (update.mock.calls as unknown[][])[0][2] as object;
+      expect(patch).not.toHaveProperty('fiscalRegime');
+    });
   });
 });
